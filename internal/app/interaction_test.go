@@ -252,9 +252,9 @@ func TestMacroReachesTheTerminalAfterConfirming(t *testing.T) {
 	if saved, err := config.Load[[]config.Macro]("macros.json"); err != nil || len(saved) != 1 || saved[0] != (config.Macro{Name: "disco", Command: "df -h"}) {
 		t.Fatalf("saved macros = %+v, err = %v", saved, err)
 	}
-	d.macrosSidebar = true
+	d.section = showMacros
 	frame(d)
-	click(d, gc.MouseButtonLeft, 60, 151+sidebarShift+20)
+	click(d, gc.MouseButtonLeft, 60, headerBottom+99+20)
 	if d.tool == nil || len(tab.input) != 0 {
 		t.Fatal("the macro was not offered for confirmation")
 	}

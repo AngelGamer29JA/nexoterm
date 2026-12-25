@@ -6,7 +6,6 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	gc "github.com/gogpu/gpucontext"
 
-	"nexoterm.local/nexoterm/internal/config"
 	"nexoterm.local/nexoterm/internal/session"
 )
 
@@ -26,23 +25,8 @@ func (d *desktop) key(e gc.KeyEvent) {
 	control := e.Mods.HasControl()
 	shift := e.Mods.HasShift()
 	d.suppressText = (control && !e.Mods.HasAlt()) || e.Mods.HasSuper()
-	if d.form == nil && d.tool == nil && control && !e.Mods.HasAlt() {
-		short := !shift && !d.terminalHasKeyboard()
-		switch {
-		case e.Key == gc.KeyK && short:
-			d.commandPalette()
-			return
-		case e.Key == gc.KeyN && short:
-			d.menu = nil
-			d.connect("SSH")
-			return
-		case e.Key == gc.KeyB && (short || shift):
-			d.toggleSidebar()
-			return
-		case e.Key == gc.KeyComma: // terminals have no code for Ctrl+comma
-			d.openSettings()
-			return
-		}
+	if d.runShortcut(e, true) {
+		return
 	}
 	if d.editTextKey(e) {
 		return
@@ -85,10 +69,10 @@ func (d *desktop) key(e gc.KeyEvent) {
 		}
 		return
 	}
-	switch {
-	case control && shift && e.Key == gc.KeyP:
-		d.commandPalette()
+	if d.runShortcut(e, false) {
 		return
+	}
+	switch {
 	case e.Key == gc.KeyF10 && shift:
 		if t := d.current(); t != nil {
 			if t.ShowingFiles() {
@@ -98,24 +82,8 @@ func (d *desktop) key(e gc.KeyEvent) {
 			}
 		}
 		return
-	case control && shift && e.Key == gc.KeyF:
-		d.sidebarHidden = false
-		d.filesSidebar = false
-		d.macrosSidebar = false
-		d.quickFocus = false
-		d.searching = true
-		return
 	case d.searching && (e.Key == gc.KeyEscape || e.Key == gc.KeyEnter):
 		d.searching = false
-		return
-	case control && shift && e.Key == gc.KeyT:
-		d.open("Local", config.Profile{})
-		return
-	case control && shift && e.Key == gc.KeyW && !d.home && len(d.tabs) != 0:
-		d.closeTab(d.active)
-		return
-	case control && shift && e.Key == gc.KeyN:
-		d.connect("SSH")
 		return
 	case control && e.Key == gc.KeyTab && len(d.tabs) != 0:
 		delta := 1
@@ -127,12 +95,6 @@ func (d *desktop) key(e gc.KeyEvent) {
 		} else {
 			d.selectTab((d.active + delta + len(d.tabs)) % len(d.tabs))
 		}
-		return
-	case control && shift && e.Key == gc.KeyC:
-		d.copySelection()
-		return
-	case control && shift && e.Key == gc.KeyV:
-		d.pasteTerminal()
 		return
 	case d.home && d.quickFocus && e.Key == gc.KeyEnter:
 		d.submitQuick()
@@ -362,9 +324,9 @@ func (d *desktop) scroll(_, y float64) {
 	}
 	if d.menu != nil {
 		d.menu.Scroll(-lines)
-	} else if d.hoverX < d.sidebarEdge() && d.macrosSidebar {
+	} else if d.hoverX < d.sidebarEdge() && d.section == showMacros {
 		d.macroOffset = max(0, min(d.macroOffset-lines, len(d.macros)-d.visibleMacros()))
-	} else if d.hoverX < d.sidebarEdge() && !d.filesSidebar {
+	} else if d.hoverX < d.sidebarEdge() && d.section == showSessions {
 		d.firstProfile = max(0, min(d.firstProfile-lines, len(d.profileRows(d.matchingProfiles()))-d.visibleProfiles()))
 	} else {
 		for _, pane := range d.panes {

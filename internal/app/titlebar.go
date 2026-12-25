@@ -132,7 +132,7 @@ func (d *desktop) drawTitlebar(g *gg.Context) {
 		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, title, r.W-134), r.X+28, r.Y+16, s.Foreground)
 		hint := ui.Bounds(r.X+r.W-91, r.Y+3, 84, 18)
 		ui.Fill(g, hint, 4, s.Hover)
-		ui.Label(g, d.fonts.monoSmall, "Ctrl+Mayús+P", hint.X+5, hint.Y+12, s.MutedForeground)
+		ui.Label(g, d.fonts.monoSmall, cmdPalette.keys(), hint.X+5, hint.Y+12, s.MutedForeground)
 		d.hits = append(d.hits, hit{r, d.commandPalette})
 	}
 
@@ -184,10 +184,10 @@ func (d *desktop) chromeMenuItems(i int) []ui.MenuItem {
 	switch i {
 	case 0:
 		return []ui.MenuItem{
-			action("", "Nueva sesión…", "Ctrl+Mayús+N", func() { d.connect("SSH") }),
+			action("", "Nueva sesión…", cmdNewSession.keys(), func() { d.connect("SSH") }),
 			action("", "Inicio rápido", "", d.openHome),
 			{},
-			action("", "Ajustes", "Ctrl+,", d.openSettings),
+			action("", "Ajustes", cmdSettings.keys(), d.openSettings),
 			action("", "Cerrar ventana", "Alt+F4", d.requestWindowClose),
 		}
 	case 1:
@@ -200,7 +200,7 @@ func (d *desktop) chromeMenuItems(i int) []ui.MenuItem {
 			theme = "Tema oscuro"
 		}
 		return []ui.MenuItem{
-			action("", sidebar, "Ctrl+Mayús+B", d.toggleSidebar),
+			action("", sidebar, cmdSidebar.keys(), d.toggleSidebar),
 			action("", theme, "", func() { d.setTheme(!d.light) }),
 			{},
 			action("", "1 panel", "", func() { d.layout = singlePane }),
@@ -222,7 +222,7 @@ func (d *desktop) chromeMenuItems(i int) []ui.MenuItem {
 			action("", multi, "", d.toggleMultiExec),
 			action("", x11, "", d.toggleX11),
 			{},
-			action("", "Paleta de comandos", "Ctrl+Mayús+P", d.commandPalette),
+			action("", "Paleta de comandos", cmdPalette.keys(), d.commandPalette),
 		}
 	default:
 		return []ui.MenuItem{
@@ -273,21 +273,11 @@ func (d *desktop) showAbout() {
 func (d *desktop) showShortcuts() {
 	tool := &utilityDialog{title: "Atajos de teclado", height: 284, submit: "Cerrar", primary: func() { d.tool = nil }}
 	tool.body = func(g *gg.Context, r rect) {
-		for i, pair := range [][2]string{{"Nueva sesión", "Ctrl+Mayús+N"}, {"Paleta de comandos", "Ctrl+Mayús+P"}, {"Barra lateral", "Ctrl+Mayús+B"}, {"Ajustes", "Ctrl+,"}} {
+		for i, pair := range [][2]string{{"Nueva sesión", cmdNewSession.keys()}, {"Paleta de comandos", cmdPalette.keys()}, {"Barra lateral", cmdSidebar.keys()}, {"Ajustes", cmdSettings.keys()}} {
 			y := r.Y + float64(i)*31
 			ui.Label(g, d.fonts.body, pair[0], r.X, y+16, d.style.Foreground)
 			d.style.Kbd(g, pair[1], r.X+r.W-110, y)
 		}
 	}
 	d.showTool(tool)
-}
-
-func (d *desktop) runningSessions() int {
-	running := 0
-	for _, t := range d.tabs {
-		if !t.Finished.Load() {
-			running++
-		}
-	}
-	return running
 }
