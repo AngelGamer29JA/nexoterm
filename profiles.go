@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type profile struct {
@@ -113,7 +114,9 @@ func readConfig[T any](name string) (T, error) {
 	return data, err
 }
 
-func writeConfig(name string, value any) error {
+// writeConfig replaces a configuration file. A file that cannot be read as a T
+// is set aside first, since the value being saved does not include its data.
+func writeConfig[T any](name string, value T) error {
 	path, err := profilePath()
 	if err != nil {
 		return err
@@ -136,5 +139,12 @@ func writeConfig(name string, value any) error {
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, name))
+	target := filepath.Join(dir, name)
+	if _, err := readConfig[T](name); err != nil {
+		aside := target + ".ilegible-" + time.Now().Format("20060102-150405.000")
+		if err := os.Rename(target, aside); err != nil {
+			return err
+		}
+	}
+	return os.Rename(file.Name(), target)
 }

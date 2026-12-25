@@ -165,7 +165,7 @@ func (d *desktop) copyText(text string) {
 func (d *desktop) pasteTerminal() {
 	if t := d.current(); t != nil && !t.showingFiles() {
 		if text, err := d.app.ClipboardRead(); err == nil && text != "" {
-			t.send(terminalInput{text: text, paste: true})
+			d.send(t, terminalInput{text: text, paste: true})
 		}
 	}
 }

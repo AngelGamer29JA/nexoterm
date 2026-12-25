@@ -83,9 +83,7 @@ func attachTerminal(mode string, p profile, cmd *exec.Cmd, file *os.File, cols, 
 	t.emulator.SetScrollbackSize(3000)
 	t.emulator.SetDefaultForegroundColor(color.NRGBA{R: 244, G: 244, B: 245, A: 255})
 	t.emulator.SetDefaultBackgroundColor(color.NRGBA{R: 12, G: 12, B: 14, A: 255})
-	go func() {
-		_, _ = io.Copy(file, t.emulator)
-	}()
+	go forwardInput(file, t.emulator)
 	go t.handleInput()
 	go func() {
 		buffer := make([]byte, 32*1024)
@@ -114,6 +112,47 @@ func attachTerminal(mode string, p profile, cmd *exec.Cmd, file *os.File, cols, 
 		redraw()
 	}()
 	return t
+}
+
+// maxPendingInput bounds what is kept for a program that does not read.
+const maxPendingInput = 64 << 20
+
+// forwardInput copies src to dst without ever making src wait for dst. The
+// emulator answers queries while the terminal is locked, so a program that does
+// not read its input would otherwise block the window. Input beyond
+// maxPendingInput is discarded.
+func forwardInput(dst io.Writer, src io.Reader) {
+	var mu sync.Mutex
+	var pending []byte
+	ready := make(chan struct{}, 1)
+	go func() {
+		for range ready {
+			mu.Lock()
+			data := pending
+			pending = nil
+			mu.Unlock()
+			if _, err := dst.Write(data); err != nil {
+				return
+			}
+		}
+	}()
+	defer close(ready)
+	buffer := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buffer)
+		mu.Lock()
+		if len(pending)+n <= maxPendingInput {
+			pending = append(pending, buffer[:n]...)
+		}
+		mu.Unlock()
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func (t *terminal) handleInput() {

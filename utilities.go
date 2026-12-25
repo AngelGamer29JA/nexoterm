@@ -19,10 +19,13 @@ type commandMacro struct {
 	Command string `json:"command"`
 }
 
-func (d *desktop) loadUtilities() {
+// loadConfig reads the saved settings, macros and profiles. Problems go in a
+// dialog, because opening the first tab clears the status bar.
+func (d *desktop) loadConfig() {
+	var problems []string
 	settings, err := readConfig[terminalSettings]("terminal.json")
 	if err != nil {
-		d.status = "No se pudieron cargar los ajustes: " + err.Error()
+		problems = append(problems, "Ajustes (terminal.json): "+err.Error())
 	}
 	settings.FontSize = fontSizeOrDefault(settings.FontSize)
 	d.settings = settings
@@ -31,7 +34,19 @@ func (d *desktop) loadUtilities() {
 	}
 	d.macros, err = readConfig[[]commandMacro]("macros.json")
 	if err != nil {
-		d.status = "No se pudieron cargar las macros: " + err.Error()
+		problems = append(problems, "Macros (macros.json): "+err.Error())
+	}
+	d.profiles, err = loadProfiles()
+	if err != nil {
+		problems = append(problems, "Perfiles (sessions.json): "+err.Error())
+	}
+	if len(problems) > 0 {
+		d.showTool(&utilityDialog{
+			title:  "Configuración ilegible",
+			detail: "Si guardas cambios, el archivo original se conservará como copia.",
+			lines:  problems, submit: "Entendido",
+			primary: func() { d.tool = nil },
+		})
 	}
 }
 
@@ -92,6 +107,7 @@ func newToolField(id, label, placeholder, value string, limit int) *toolField {
 type utilityDialog struct {
 	title, detail, error, submit string
 	fields                       []*toolField
+	lines                        []string
 	focus                        ui.FocusOrder
 	primary                      func()
 	body                         func(*gg.Context, rect)
@@ -128,7 +144,7 @@ func (d *desktop) drawTool(g *gg.Context) {
 	tool.focus.Begin()
 	height := tool.height
 	if height == 0 {
-		height = 159 + float64(len(tool.fields))*61
+		height = 159 + float64(len(tool.fields))*61 + float64(len(tool.lines))*22
 	}
 	box := d.style.Dialog(g, ui.Bounds(0, 0, d.width, d.height), 544, height)
 	x, y := box.X+24, box.Y
@@ -142,6 +158,9 @@ func (d *desktop) drawTool(g *gg.Context) {
 		tool.body(g, ui.Bounds(x, bodyY, box.W-48, height-144))
 	} else {
 		d.drawToolFields(g, tool.fields, x, bodyY, box.W-48)
+		for i, line := range tool.lines {
+			ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, line, box.W-48), x, bodyY+14+float64(i)*22, d.style.Foreground)
+		}
 	}
 	if tool.error != "" {
 		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, tool.error, box.W-48), x, y+height-61, d.style.Destructive)
