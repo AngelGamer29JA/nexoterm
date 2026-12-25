@@ -1,4 +1,6 @@
-package main
+// Package session runs shells, OpenSSH, SFTP and tunnels in pseudoterminals.
+// It knows nothing about how they are drawn.
+package session
 
 import (
 	"fmt"
@@ -13,51 +15,72 @@ import (
 	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/creack/pty"
+
+	"nexoterm.local/nexoterm/internal/config"
 )
 
-type terminal struct {
-	mode, title string
-	profile     profile
-	browser     *fileBrowser
-	tunnel      *tunnelSpec
+// Terminal is a program and the screen it writes to.
+type Terminal struct {
+	Mode, Title string
+	Profile     config.Profile
+	Browser     *FileBrowser
+	Tunnel      *Tunnel
 	file        *os.File
 	cmd         *exec.Cmd
 	emulator    *cvt.SafeEmulator
 	mu          sync.Mutex
 	done        chan struct{}
 	closeOnce   sync.Once
-	finished    atomic.Bool
-	input       chan terminalInput
+	Finished    atomic.Bool
+	input       chan Input
 
 	// These view properties are owned by the UI thread.
-	offset, selStart, selEnd int
-	selecting                bool
+	Offset, SelStart, SelEnd int
+	Selecting                bool
 }
 
-type terminalInput struct {
-	text  string
-	key   uv.Key
-	paste bool
+// Input is text, a paste or a key for the program.
+type Input struct {
+	Text  string
+	Key   uv.Key
+	Paste bool
 }
 
-type terminalView struct {
-	cells                          []uv.Cell
-	cols, rows, scrollback, offset int
-	cursor                         uv.Position
-	showCursor                     bool
+// View is a copy of what the terminal shows.
+type View struct {
+	Cells                          []uv.Cell
+	Cols, Rows, Scrollback, Offset int
+	Cursor                         uv.Position
+	ShowCursor                     bool
 }
 
-func startTerminal(mode string, p profile, cols, rows int, redraw func()) (*terminal, error) {
+// Open starts what a mode needs: a shell, OpenSSH, the file browser or an
+// optional program. x11 only applies to SSH.
+func Open(mode string, p config.Profile, x11 bool, cols, rows int, redraw func()) (*Terminal, error) {
+	switch mode {
+	case "Archivos":
+		return openFileBrowser(p, cols, rows, redraw)
+	case "RDP", "Serial":
+		return startExternal(mode, p, cols, rows, redraw)
+	}
 	if mode != "Local" {
-		if err := p.validate(); err != nil {
+		if err := p.Validate(); err != nil {
 			return nil, err
 		}
 	}
-	program, args := p.command(mode)
-	return startProgram(mode, p, program, args, cols, rows, redraw)
+	program, args := command(p, mode)
+	if mode == "SSH" {
+		option := "-x"
+		if x11 {
+			option = "-X"
+		}
+		args = append([]string{option}, args...)
+	}
+	return StartProgram(mode, p, program, args, cols, rows, redraw)
 }
 
-func startProgram(mode string, p profile, program string, args []string, cols, rows int, redraw func()) (*terminal, error) {
+// StartProgram runs a program in a new terminal.
+func StartProgram(mode string, p config.Profile, program string, args []string, cols, rows int, redraw func()) (*Terminal, error) {
 	cmd := exec.Command(program, args...)
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
 	file, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
@@ -67,7 +90,7 @@ func startProgram(mode string, p profile, program string, args []string, cols, r
 	return attachTerminal(mode, p, cmd, file, cols, rows, redraw), nil
 }
 
-func attachTerminal(mode string, p profile, cmd *exec.Cmd, file *os.File, cols, rows int, redraw func()) *terminal {
+func attachTerminal(mode string, p config.Profile, cmd *exec.Cmd, file *os.File, cols, rows int, redraw func()) *Terminal {
 	title := "Terminal local"
 	if mode != "Local" {
 		title = p.Name
@@ -75,10 +98,10 @@ func attachTerminal(mode string, p profile, cmd *exec.Cmd, file *os.File, cols, 
 			title = p.Host
 		}
 	}
-	t := &terminal{
-		mode: mode, title: title, profile: p, file: file, cmd: cmd,
+	t := &Terminal{
+		Mode: mode, Title: title, Profile: p, file: file, cmd: cmd,
 		emulator: cvt.NewSafeEmulator(cols, rows), done: make(chan struct{}),
-		input: make(chan terminalInput, 64), selStart: -1, selEnd: -1,
+		input: make(chan Input, 64), SelStart: -1, SelEnd: -1,
 	}
 	t.emulator.SetScrollbackSize(3000)
 	t.emulator.SetDefaultForegroundColor(color.NRGBA{R: 244, G: 244, B: 245, A: 255})
@@ -107,8 +130,8 @@ func attachTerminal(mode string, p profile, cmd *exec.Cmd, file *os.File, cols, 
 		}
 		_, _ = t.emulator.Write([]byte(message))
 		t.mu.Unlock()
-		t.finished.Store(true)
-		t.close()
+		t.Finished.Store(true)
+		t.Close()
 		redraw()
 	}()
 	return t
@@ -155,29 +178,30 @@ func forwardInput(dst io.Writer, src io.Reader) {
 	}
 }
 
-func (t *terminal) handleInput() {
+func (t *Terminal) handleInput() {
 	for {
 		select {
 		case <-t.done:
 			return
 		case input := <-t.input:
 			switch {
-			case input.paste:
-				t.emulator.Paste(input.text)
-			case input.text != "":
-				t.emulator.SendText(input.text)
+			case input.Paste:
+				t.emulator.Paste(input.Text)
+			case input.Text != "":
+				t.emulator.SendText(input.Text)
 			default:
-				t.emulator.SendKey(uv.KeyPressEvent(input.key))
+				t.emulator.SendKey(uv.KeyPressEvent(input.Key))
 			}
 		}
 	}
 }
 
-func (t *terminal) send(input terminalInput) bool {
-	if t.finished.Load() {
+// Send reports whether the terminal had room for the input.
+func (t *Terminal) Send(input Input) bool {
+	if t.Finished.Load() {
 		return false
 	}
-	t.offset, t.selStart, t.selEnd = 0, -1, -1
+	t.Offset, t.SelStart, t.SelEnd = 0, -1, -1
 	select {
 	case t.input <- input:
 		return true
@@ -188,52 +212,52 @@ func (t *terminal) send(input terminalInput) bool {
 	}
 }
 
-func (t *terminal) close() {
+func (t *Terminal) Close() {
 	t.closeOnce.Do(func() {
 		close(t.done)
 		_ = t.file.Close()
 		_ = t.emulator.Close()
-		if !t.finished.Load() {
+		if !t.Finished.Load() {
 			_ = t.cmd.Process.Signal(syscall.SIGHUP)
 		}
 	})
 }
 
-func (t *terminal) resize(cols, rows int) {
+func (t *Terminal) Resize(cols, rows int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.emulator.Width() == cols && t.emulator.Height() == rows {
 		return
 	}
-	t.selStart, t.selEnd = -1, -1
+	t.SelStart, t.SelEnd = -1, -1
 	t.emulator.Resize(cols, rows)
-	if !t.finished.Load() {
+	if !t.Finished.Load() {
 		_ = pty.Setsize(t.file, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	}
 }
 
-func (t *terminal) snapshot() terminalView {
+func (t *Terminal) Snapshot() View {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	e := t.emulator.Emulator
-	view := terminalView{cols: e.Width(), rows: e.Height(), cursor: e.CursorPosition()}
+	view := View{Cols: e.Width(), Rows: e.Height(), Cursor: e.CursorPosition()}
 	if !e.IsAltScreen() {
-		view.scrollback = e.ScrollbackLen()
+		view.Scrollback = e.ScrollbackLen()
 	}
-	view.offset = min(t.offset, view.scrollback)
-	view.showCursor = view.offset == 0 && !e.CursorHidden() && !t.finished.Load()
-	view.cells = make([]uv.Cell, view.cols*view.rows)
-	for y := range view.rows {
-		for x := range view.cols {
-			row := y - view.offset
+	view.Offset = min(t.Offset, view.Scrollback)
+	view.ShowCursor = view.Offset == 0 && !e.CursorHidden() && !t.Finished.Load()
+	view.Cells = make([]uv.Cell, view.Cols*view.Rows)
+	for y := range view.Rows {
+		for x := range view.Cols {
+			row := y - view.Offset
 			var cell *uv.Cell
 			if row < 0 {
-				cell = e.ScrollbackCellAt(x, view.scrollback+row)
+				cell = e.ScrollbackCellAt(x, view.Scrollback+row)
 			} else {
 				cell = e.CellAt(x, row)
 			}
 			if cell != nil {
-				view.cells[y*view.cols+x] = *cell
+				view.Cells[y*view.Cols+x] = *cell
 			}
 		}
 	}

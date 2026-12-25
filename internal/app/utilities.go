@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"fmt"
@@ -6,37 +6,27 @@ import (
 
 	"github.com/gogpu/gg"
 
+	"nexoterm.local/nexoterm/internal/config"
+	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
 
-type terminalSettings struct {
-	FontSize int  `json:"fontSize"`
-	X11      bool `json:"x11"`
-}
-
-type commandMacro struct {
-	Name    string `json:"name"`
-	Command string `json:"command"`
-}
-
-// loadConfig reads the saved settings, macros and profiles. Problems go in a
-// dialog, because opening the first tab clears the status bar.
 func (d *desktop) loadConfig() {
 	var problems []string
-	settings, err := readConfig[terminalSettings]("terminal.json")
+	settings, err := config.Load[config.Settings]("terminal.json")
 	if err != nil {
 		problems = append(problems, "Ajustes (terminal.json): "+err.Error())
 	}
-	settings.FontSize = fontSizeOrDefault(settings.FontSize)
+	settings.FontSize = config.FontSizeOrDefault(settings.FontSize)
 	d.settings = settings
 	if settings.FontSize != 14 {
 		d.applyFontSize(settings.FontSize)
 	}
-	d.macros, err = readConfig[[]commandMacro]("macros.json")
+	d.macros, err = config.Load[[]config.Macro]("macros.json")
 	if err != nil {
 		problems = append(problems, "Macros (macros.json): "+err.Error())
 	}
-	d.profiles, err = loadProfiles()
+	d.profiles, err = config.LoadProfiles()
 	if err != nil {
 		problems = append(problems, "Perfiles (sessions.json): "+err.Error())
 	}
@@ -50,14 +40,9 @@ func (d *desktop) loadConfig() {
 	}
 }
 
-func fontSizeOrDefault(size int) int {
-	if size < 11 || size > 24 {
-		return 14
-	}
-	return size
+func (d *desktop) lineHeight() float64 {
+	return float64(config.FontSizeOrDefault(d.settings.FontSize) + 6)
 }
-
-func (d *desktop) lineHeight() float64 { return float64(fontSizeOrDefault(d.settings.FontSize) + 6) }
 
 func (d *desktop) applyFontSize(size int) bool {
 	mono, err := ui.GeistFace(float64(size), true, false)
@@ -76,13 +61,13 @@ func (d *desktop) applyFontSize(size int) bool {
 	d.inputMeasure.SetFont(d.fonts.body)
 	d.settings.FontSize = size
 	for _, t := range d.tabs {
-		t.selStart, t.selEnd = -1, -1
+		t.SelStart, t.SelEnd = -1, -1
 	}
 	return true
 }
 
 func (d *desktop) saveTerminalSettings() {
-	if err := writeConfig("terminal.json", d.settings); err != nil {
+	if err := config.Save("terminal.json", d.settings); err != nil {
 		d.status = err.Error()
 	}
 }
@@ -253,7 +238,7 @@ func (d *desktop) drawMacros(g *gg.Context) {
 }
 
 func (d *desktop) editMacro(index int) {
-	var m commandMacro
+	var m config.Macro
 	if index >= 0 {
 		m = d.macros[index]
 	}
@@ -264,7 +249,7 @@ func (d *desktop) editMacro(index int) {
 		tool.title = "Editar macro"
 	}
 	tool.primary = func() {
-		m := commandMacro{Name: strings.TrimSpace(name.input.Value()), Command: strings.TrimSpace(command.input.Value())}
+		m := config.Macro{Name: strings.TrimSpace(name.input.Value()), Command: strings.TrimSpace(command.input.Value())}
 		if m.Name == "" || m.Command == "" {
 			tool.error = "Escribe un nombre y un comando."
 			return
@@ -273,13 +258,13 @@ func (d *desktop) editMacro(index int) {
 			tool.error = "Límite de 100 macros."
 			return
 		}
-		macros := append([]commandMacro(nil), d.macros...)
+		macros := append([]config.Macro(nil), d.macros...)
 		if index < 0 {
 			macros = append(macros, m)
 		} else {
 			macros[index] = m
 		}
-		if err := writeConfig("macros.json", macros); err != nil {
+		if err := config.Save("macros.json", macros); err != nil {
 			tool.error = err.Error()
 			return
 		}
@@ -293,9 +278,9 @@ func (d *desktop) editMacro(index int) {
 func (d *desktop) confirmRemoveMacro(index int) {
 	tool := &utilityDialog{title: "Eliminar macro", detail: d.macros[index].Name, submit: "Eliminar"}
 	tool.primary = func() {
-		macros := append([]commandMacro(nil), d.macros[:index]...)
+		macros := append([]config.Macro(nil), d.macros[:index]...)
 		macros = append(macros, d.macros[index+1:]...)
-		if err := writeConfig("macros.json", macros); err != nil {
+		if err := config.Save("macros.json", macros); err != nil {
 			tool.error = err.Error()
 			return
 		}
@@ -305,18 +290,18 @@ func (d *desktop) confirmRemoveMacro(index int) {
 	d.showTool(tool)
 }
 
-func acceptsCommand(t *terminal) bool {
-	return t != nil && !t.finished.Load() && (t.mode == "Local" || t.mode == "SSH")
+func acceptsCommand(t *session.Terminal) bool {
+	return t != nil && !t.Finished.Load() && (t.Mode == "Local" || t.Mode == "SSH")
 }
 
-func (d *desktop) commandTargets(multiple bool) []*terminal {
+func (d *desktop) commandTargets(multiple bool) []*session.Terminal {
 	if !multiple {
 		if t := d.current(); acceptsCommand(t) {
-			return []*terminal{t}
+			return []*session.Terminal{t}
 		}
 		return nil
 	}
-	var result []*terminal
+	var result []*session.Terminal
 	if d.home {
 		return nil
 	}
@@ -341,7 +326,7 @@ func (d *desktop) composeCommand(text string, multiple bool) {
 	}
 	var names []string
 	for _, t := range targets {
-		names = append(names, t.title)
+		names = append(names, t.Title)
 	}
 	tool.detail = fmt.Sprintf("%d destino(s): %s", len(names), strings.Join(names, " · "))
 	tool.primary = func() {
@@ -352,7 +337,7 @@ func (d *desktop) composeCommand(text string, multiple bool) {
 		}
 		sent := 0
 		for _, target := range targets {
-			if acceptsCommand(target) && target.send(terminalInput{text: text + "\r"}) {
+			if acceptsCommand(target) && target.Send(session.Input{Text: text + "\r"}) {
 				sent++
 			}
 		}

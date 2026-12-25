@@ -1,4 +1,4 @@
-package main
+package session
 
 import (
 	"crypto/ed25519"
@@ -15,6 +15,8 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+
+	"nexoterm.local/nexoterm/internal/config"
 )
 
 // Opt in where loopback sockets and PTYs can be opened.
@@ -22,16 +24,16 @@ func TestOpenSSHFileBrowser(t *testing.T) {
 	if os.Getenv("NEXOTERM_TEST_SFTP") != "1" {
 		t.Skip("set NEXOTERM_TEST_SFTP=1 to test a loopback SSH/SFTP server")
 	}
-	server, config, destination := localSSHFixture(t)
+	server, serverConfig, destination := localSSHFixture(t)
 	root := t.TempDir()
 	dir := t.TempDir()
 	failures := make(chan error, 1)
-	go func() { failures <- serveTestSFTP(server, config, root) }()
+	go func() { failures <- serveTestSFTP(server, serverConfig, root) }()
 	tab, err := openFileBrowser(destination, 100, 22, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tab.close()
+	defer tab.Close()
 
 	wait := func(condition func() bool) {
 		t.Helper()
@@ -44,41 +46,41 @@ func TestOpenSSHFileBrowser(t *testing.T) {
 			case err := <-failures:
 				t.Fatalf("SFTP server stopped early: %v", err)
 			case <-timeout.C:
-				t.Fatalf("timeout; browser state: %+v", tab.browser.snapshot())
+				t.Fatalf("timeout; browser state: %+v", tab.Browser.Snapshot())
 			case <-tick.C:
 			}
 		}
 	}
 	wait(func() bool {
 		var screen strings.Builder
-		for _, cell := range tab.snapshot().cells {
+		for _, cell := range tab.Snapshot().Cells {
 			screen.WriteString(cell.Content)
 		}
 		return strings.Contains(screen.String(), "password:")
 	})
-	if !tab.send(terminalInput{text: "fixture-password\r"}) {
+	if !tab.Send(Input{Text: "fixture-password\r"}) {
 		t.Fatal("could not send password to SSH PTY")
 	}
-	wait(func() bool { return tab.browser.snapshot().dir != "" })
+	wait(func() bool { return tab.Browser.Snapshot().Dir != "" })
 	local := filepath.Join(dir, "prueba.txt")
 	if err := os.WriteFile(local, []byte("NexoTerm SFTP"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tab.browser.upload(local, tab.browser.snapshot().dir)
-	wait(func() bool { return !tab.browser.snapshot().busy })
+	tab.Browser.Upload(local, tab.Browser.Snapshot().Dir)
+	wait(func() bool { return !tab.Browser.Snapshot().Busy })
 	remote := filepath.Join(root, "prueba.txt")
 	if data, err := os.ReadFile(remote); err != nil || string(data) != "NexoTerm SFTP" {
 		t.Fatalf("upload = %q; %v", data, err)
 	}
 	copyPath := filepath.Join(dir, "descarga.txt")
-	tab.browser.download(remote, copyPath)
-	wait(func() bool { return !tab.browser.snapshot().busy })
+	tab.Browser.Download(remote, copyPath)
+	wait(func() bool { return !tab.Browser.Snapshot().Busy })
 	if data, err := os.ReadFile(copyPath); err != nil || string(data) != "NexoTerm SFTP" {
 		t.Fatalf("download = %q; %v", data, err)
 	}
 }
 
-func localSSHFixture(t *testing.T) (net.Listener, *ssh.ServerConfig, profile) {
+func localSSHFixture(t *testing.T) (net.Listener, *ssh.ServerConfig, config.Profile) {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -88,13 +90,13 @@ func localSSHFixture(t *testing.T) (net.Listener, *ssh.ServerConfig, profile) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+	serverConfig := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 		if string(password) != "fixture-password" {
 			return nil, fmt.Errorf("unexpected password")
 		}
 		return nil, nil
 	}}
-	config.AddHostKey(hostKey)
+	serverConfig.AddHostKey(hostKey)
 	server, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -113,16 +115,16 @@ func localSSHFixture(t *testing.T) (net.Listener, *ssh.ServerConfig, profile) {
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("SSH_ASKPASS_REQUIRE", "never")
-	return server, config, profile{Host: "127.0.0.1", Port: port, User: "tester"}
+	return server, serverConfig, config.Profile{Host: "127.0.0.1", Port: port, User: "tester"}
 }
 
-func serveTestSFTP(listener net.Listener, config *ssh.ServerConfig, root string) error {
+func serveTestSFTP(listener net.Listener, serverConfig *ssh.ServerConfig, root string) error {
 	conn, err := listener.Accept()
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	server, channels, requests, err := ssh.NewServerConn(conn, config)
+	server, channels, requests, err := ssh.NewServerConn(conn, serverConfig)
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-package main
+package session
 
 import (
 	"errors"
@@ -7,28 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
+
+	"nexoterm.local/nexoterm/internal/config"
 )
 
-var serialPath = regexp.MustCompile(`^/dev/[a-zA-Z0-9_./:-]+$`)
-var rdpUser = regexp.MustCompile(`^[[:alnum:]_.@\\-]+$`)
-
-func serialFields(device, baud string) (string, error) {
-	if !serialPath.MatchString(device) || filepath.Clean(device) != device {
-		return "host", errors.New("Escribe una ruta de dispositivo, por ejemplo /dev/ttyUSB0")
-	}
-	if baud != "" {
-		n, err := strconv.Atoi(baud)
-		if err != nil || n < 50 || n > 4000000 || strconv.Itoa(n) != baud {
-			return "port", errors.New("Escribe una velocidad entre 50 y 4000000 baudios")
-		}
-	}
-	return "", nil
-}
-
-func rdpArguments(p profile) []string {
+func rdpArguments(p config.Profile) []string {
 	port := p.Port
 	if port == "" {
 		port = "3389"
@@ -40,7 +24,7 @@ func rdpArguments(p profile) []string {
 	return args
 }
 
-func serialArguments(p profile) []string {
+func serialArguments(p config.Profile) []string {
 	baud := p.Port
 	if baud == "" {
 		baud = "115200"
@@ -48,16 +32,44 @@ func serialArguments(p profile) []string {
 	return []string{"--baud", baud, "--", p.Host}
 }
 
-func (d *desktop) openOptionalProtocol(mode string, p profile, cols, rows int) (*terminal, error) {
+// command returns the program that opens a profile in a terminal.
+func command(p config.Profile, mode string) (string, []string) {
+	if mode == "Local" {
+		shell := os.Getenv("SHELL")
+		if !filepath.IsAbs(shell) {
+			shell = "/bin/sh"
+		}
+		return shell, []string{"-i"}
+	}
+	destination := p.Host
+	portFlag := "-p"
+	program := "ssh"
+	args := []string{"-tt"}
+	if mode == "SFTP" {
+		program, portFlag, args = "sftp", "-P", nil
+		if strings.Contains(destination, ":") {
+			destination = "[" + destination + "]"
+		}
+	}
+	if p.User != "" {
+		destination = p.User + "@" + destination
+	}
+	if p.Port != "" {
+		args = append(args, portFlag, p.Port)
+	}
+	return program, append(args, "--", destination)
+}
+
+func startExternal(mode string, p config.Profile, cols, rows int, redraw func()) (*Terminal, error) {
 	p.Mode = mode
-	if err := p.validate(); err != nil {
+	if err := p.Validate(); err != nil {
 		return nil, err
 	}
 	switch mode {
 	case "RDP":
 		for _, name := range []string{"xfreerdp3", "xfreerdp"} {
 			if program, err := exec.LookPath(name); err == nil {
-				return startProgram(mode, p, program, rdpArguments(p), cols, rows, d.app.RequestRedraw)
+				return StartProgram(mode, p, program, rdpArguments(p), cols, rows, redraw)
 			}
 		}
 		return nil, errors.New("RDP requiere FreeRDP (xfreerdp3 o xfreerdp)")
@@ -82,7 +94,7 @@ func (d *desktop) openOptionalProtocol(mode string, p profile, cols, rows int) (
 		if !strings.HasPrefix(resolved, "/dev/") {
 			return nil, errors.New("El dispositivo debe estar dentro de /dev")
 		}
-		return startProgram(mode, p, program, serialArguments(p), cols, rows, d.app.RequestRedraw)
+		return StartProgram(mode, p, program, serialArguments(p), cols, rows, redraw)
 	}
 	return nil, errors.New("Protocolo no disponible")
 }

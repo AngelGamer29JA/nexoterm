@@ -1,10 +1,13 @@
-package main
+package app
 
 import (
 	"strings"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	gc "github.com/gogpu/gpucontext"
+
+	"nexoterm.local/nexoterm/internal/config"
+	"nexoterm.local/nexoterm/internal/session"
 )
 
 var terminalKeys = map[gc.Key]rune{
@@ -88,7 +91,7 @@ func (d *desktop) key(e gc.KeyEvent) {
 		return
 	case e.Key == gc.KeyF10 && shift:
 		if t := d.current(); t != nil {
-			if t.showingFiles() {
+			if t.ShowingFiles() {
 				d.openContextMenu(d.width-300, 156, "Pestaña", d.tabItems(d.active), true)
 			} else {
 				d.openContextMenu(d.grid.X, d.grid.Y, "Terminal", d.terminalItems(t), true)
@@ -106,7 +109,7 @@ func (d *desktop) key(e gc.KeyEvent) {
 		d.searching = false
 		return
 	case control && shift && e.Key == gc.KeyT:
-		d.open("Local", profile{})
+		d.open("Local", config.Profile{})
 		return
 	case control && shift && e.Key == gc.KeyW && !d.home && len(d.tabs) != 0:
 		d.closeTab(d.active)
@@ -138,15 +141,15 @@ func (d *desktop) key(e gc.KeyEvent) {
 		d.quickFocus = false
 		return
 	case shift && e.Key == gc.KeyPageUp:
-		d.scrollTerminal(d.last.rows - 1)
+		d.scrollTerminal(d.last.Rows - 1)
 		return
 	case shift && e.Key == gc.KeyPageDown:
-		d.scrollTerminal(1 - d.last.rows)
+		d.scrollTerminal(1 - d.last.Rows)
 		return
 	}
 
 	t := d.current()
-	if t == nil || t.showingFiles() || d.searching {
+	if t == nil || t.ShowingFiles() || d.searching {
 		return
 	}
 	code, ok := terminalKeys[e.Key]
@@ -175,12 +178,12 @@ func (d *desktop) key(e gc.KeyEvent) {
 	if e.Mods.HasAlt() {
 		mod |= uv.ModAlt
 	}
-	d.send(t, terminalInput{key: uv.Key{Code: code, Mod: mod}})
+	d.send(t, session.Input{Key: uv.Key{Code: code, Mod: mod}})
 }
 
 // send reports input that a running terminal had no room for.
-func (d *desktop) send(t *terminal, input terminalInput) {
-	if !t.send(input) && !t.finished.Load() {
+func (d *desktop) send(t *session.Terminal, input session.Input) {
+	if !t.Send(input) && !t.Finished.Load() {
 		d.status = "La terminal está saturada: se descartó lo último que escribiste o pegaste."
 	}
 }
@@ -189,7 +192,7 @@ func (d *desktop) send(t *terminal, input terminalInput) {
 // program in the active terminal rather than to NexoTerm.
 func (d *desktop) terminalHasKeyboard() bool {
 	t := d.current()
-	return t != nil && !t.finished.Load() && !t.showingFiles() && d.menu == nil && !d.searching
+	return t != nil && !t.Finished.Load() && !t.ShowingFiles() && d.menu == nil && !d.searching
 }
 
 func (d *desktop) mouseDown(button gc.MouseButton, x, y float64) {
@@ -233,10 +236,10 @@ func (d *desktop) mouseDown(button gc.MouseButton, x, y float64) {
 		d.menu = nil
 		return
 	}
-	if t := d.current(); t != nil && d.form == nil && d.tool == nil && !t.showingFiles() && d.grid.Contains(x, y) {
-		t.selStart = d.cellIndex(x, y)
-		t.selEnd = t.selStart
-		t.selecting = true
+	if t := d.current(); t != nil && d.form == nil && d.tool == nil && !t.ShowingFiles() && d.grid.Contains(x, y) {
+		t.SelStart = d.cellIndex(x, y)
+		t.SelEnd = t.SelStart
+		t.Selecting = true
 	}
 }
 
@@ -268,8 +271,8 @@ func (d *desktop) mouseMove(x, y float64) {
 	if d.menu != nil {
 		d.menu.PointerMoved()
 	}
-	if t := d.current(); t != nil && t.selecting {
-		t.selEnd = d.cellIndex(x, y)
+	if t := d.current(); t != nil && t.Selecting {
+		t.SelEnd = d.cellIndex(x, y)
 	}
 	d.app.RequestRedraw()
 }
@@ -306,40 +309,40 @@ func (d *desktop) mouseUp(button gc.MouseButton, x, y float64) {
 		d.app.RequestRedraw()
 		return
 	}
-	if t := d.current(); t != nil && t.selecting && button == gc.MouseButtonLeft {
-		t.selEnd = d.cellIndex(x, y)
-		t.selecting = false
-		if t.selStart == t.selEnd {
-			t.selStart, t.selEnd = -1, -1
+	if t := d.current(); t != nil && t.Selecting && button == gc.MouseButtonLeft {
+		t.SelEnd = d.cellIndex(x, y)
+		t.Selecting = false
+		if t.SelStart == t.SelEnd {
+			t.SelStart, t.SelEnd = -1, -1
 		}
 		d.app.RequestRedraw()
 	}
 }
 
 func (d *desktop) cellIndex(x, y float64) int {
-	col := max(0, min(int((x-d.grid.X)/d.fonts.cellWidth), d.last.cols-1))
-	row := max(0, min(int((y-d.grid.Y)/d.lineHeight()), d.last.rows-1))
-	return row*d.last.cols + col
+	col := max(0, min(int((x-d.grid.X)/d.fonts.cellWidth), d.last.Cols-1))
+	row := max(0, min(int((y-d.grid.Y)/d.lineHeight()), d.last.Rows-1))
+	return row*d.last.Cols + col
 }
 
 func (d *desktop) copySelection() {
 	t := d.current()
-	if t == nil || t.showingFiles() || t.selStart < 0 || d.last.cols == 0 {
+	if t == nil || t.ShowingFiles() || t.SelStart < 0 || d.last.Cols == 0 {
 		return
 	}
-	view := t.snapshot()
-	first, last := min(t.selStart, t.selEnd), min(max(t.selStart, t.selEnd), len(view.cells)-1)
+	view := t.Snapshot()
+	first, last := min(t.SelStart, t.SelEnd), min(max(t.SelStart, t.SelEnd), len(view.Cells)-1)
 	var lines []string
 	var line strings.Builder
 	for i := first; i <= last; i++ {
-		cell := view.cells[i]
+		cell := view.Cells[i]
 		switch {
 		case cell.Content != "":
 			line.WriteString(cell.Content)
-		case cell.Width != 0 || i%view.cols == 0 || view.cells[i-1].Width <= 1:
+		case cell.Width != 0 || i%view.Cols == 0 || view.Cells[i-1].Width <= 1:
 			line.WriteByte(' ')
 		}
-		if (i+1)%view.cols == 0 || i == last {
+		if (i+1)%view.Cols == 0 || i == last {
 			lines = append(lines, strings.TrimRight(line.String(), " "))
 			line.Reset()
 		}
@@ -369,11 +372,11 @@ func (d *desktop) scroll(_, y float64) {
 				continue
 			}
 			t := d.tabs[pane.index]
-			if t.showingFiles() {
-				t.browser.offset = max(0, t.browser.offset-lines)
+			if t.ShowingFiles() {
+				t.Browser.Offset = max(0, t.Browser.Offset-lines)
 			} else {
-				t.offset = max(0, min(pane.view.offset+lines, pane.view.scrollback))
-				t.selStart, t.selEnd = -1, -1
+				t.Offset = max(0, min(pane.view.Offset+lines, pane.view.Scrollback))
+				t.SelStart, t.SelEnd = -1, -1
 			}
 			break
 		}
@@ -383,7 +386,7 @@ func (d *desktop) scroll(_, y float64) {
 
 func (d *desktop) scrollTerminal(lines int) {
 	if t := d.current(); t != nil {
-		t.offset = max(0, min(d.last.offset+lines, d.last.scrollback))
-		t.selStart, t.selEnd = -1, -1
+		t.Offset = max(0, min(d.last.Offset+lines, d.last.Scrollback))
+		t.SelStart, t.SelEnd = -1, -1
 	}
 }

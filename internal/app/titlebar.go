@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"fmt"
@@ -124,9 +124,9 @@ func (d *desktop) drawTitlebar(g *gg.Context) {
 		ui.Icon(g, "search", r.X+8, r.Y+4, s.MutedForeground)
 		title := "Espacio de trabajo NexoTerm"
 		if t := d.current(); t != nil {
-			title = t.title
-			if t.profile.Host != "" {
-				title += " — " + t.profile.Host
+			title = t.Title
+			if t.Profile.Host != "" {
+				title += " — " + t.Profile.Host
 			}
 		}
 		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, title, r.W-134), r.X+28, r.Y+16, s.Foreground)
@@ -267,7 +267,7 @@ func (d *desktop) requestWindowClose() {
 }
 
 func (d *desktop) showAbout() {
-	d.showTool(&utilityDialog{title: "NexoTerm", detail: "Terminal GoGPU · " + version + " · licencia MIT", submit: "Cerrar", primary: func() { d.tool = nil }})
+	d.showTool(&utilityDialog{title: "NexoTerm", detail: "Terminal GoGPU · " + d.version + " · licencia MIT", submit: "Cerrar", primary: func() { d.tool = nil }})
 }
 
 func (d *desktop) showShortcuts() {
@@ -285,7 +285,7 @@ func (d *desktop) showShortcuts() {
 func (d *desktop) runningSessions() int {
 	running := 0
 	for _, t := range d.tabs {
-		if !t.finished.Load() {
+		if !t.Finished.Load() {
 			running++
 		}
 	}

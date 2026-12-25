@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"fmt"
@@ -195,34 +195,34 @@ func (d *desktop) drawSidebar(g *gg.Context) {
 func (d *desktop) drawSFTPSidebar(g *gg.Context) {
 	ui.Label(g, d.fonts.bold, "Archivos remotos", 17, 121+sidebarShift+12, d.style.Foreground)
 	d.control(g, ui.Bounds(12, 136+sidebarShift+12, 264, 34), "Nueva conexión SFTP", "folder", ui.Outline, func() { d.connect("Archivos") })
-	if t := d.current(); t != nil && (t.mode == "SSH" || t.mode == "SFTP") {
-		d.control(g, ui.Bounds(12, 178+sidebarShift+12, 264, 34), "Abrir archivos de la sesión", "server", ui.Ghost, func() { d.open("Archivos", t.profile) })
+	if t := d.current(); t != nil && (t.Mode == "SSH" || t.Mode == "SFTP") {
+		d.control(g, ui.Bounds(12, 178+sidebarShift+12, 264, 34), "Abrir archivos de la sesión", "server", ui.Ghost, func() { d.open("Archivos", t.Profile) })
 	}
-	if t := d.current(); t != nil && t.showingFiles() && !t.finished.Load() {
-		view := t.browser.snapshot()
-		d.control(g, ui.Bounds(12, 178+sidebarShift+12, 264, 32), view.dir, "folder", ui.Ghost, func() { d.sftpChangePath(t) })
+	if t := d.current(); t != nil && t.ShowingFiles() && !t.Finished.Load() {
+		view := t.Browser.Snapshot()
+		d.control(g, ui.Bounds(12, 178+sidebarShift+12, 264, 32), view.Dir, "folder", ui.Ghost, func() { d.sftpChangePath(t) })
 		y := float64(216 + sidebarShift + 12)
-		for _, entry := range view.files {
+		for _, entry := range view.Files {
 			if !entry.IsDir() {
 				continue
 			}
 			if y > d.height-footerHeight-105 {
 				break
 			}
-			d.control(g, ui.Bounds(15, y, 262, 30), entry.Name(), "folder", ui.Ghost, func() { t.browser.changeDir(path.Join(view.dir, entry.Name())) })
+			d.control(g, ui.Bounds(15, y, 262, 30), entry.Name(), "folder", ui.Ghost, func() { t.Browser.ChangeDir(path.Join(view.Dir, entry.Name())) })
 			y += 31
 		}
 		return
 	}
 	y := float64(240 + sidebarShift + 12)
 	for i, t := range d.tabs {
-		if t.mode != "Archivos" {
+		if t.Mode != "Archivos" {
 			continue
 		}
 		if y > d.height-footerHeight-65 {
 			break
 		}
-		d.control(g, ui.Bounds(12, y, 264, 31), t.title, "folder", ui.Ghost, func() { d.selectTab(i) })
+		d.control(g, ui.Bounds(12, y, 264, 31), t.Title, "folder", ui.Ghost, func() { d.selectTab(i) })
 		y += 35
 	}
 }
@@ -290,21 +290,21 @@ func (d *desktop) drawProfiles(g *gg.Context) {
 		}
 		dot := s.MutedForeground
 		for _, t := range d.tabs {
-			if t.profile == p && !t.finished.Load() {
+			if t.Profile == p && !t.Finished.Load() {
 				dot = s.Ring
 				break
 			}
 		}
 		ui.Fill(g, ui.Bounds(16, y+14, 7, 7), 4, dot)
 		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, p.Name, sidebarWidth-112), 32, y+22, s.Foreground)
-		mode := p.defaultMode()
+		mode := p.DefaultMode()
 		if mode == "Archivos" {
 			mode = "SFTP"
 		}
 		g.SetFont(d.fonts.monoSmall)
 		w, _ := g.MeasureString(mode)
 		d.protocolBadge(g, mode, sidebarWidth-18-w-13, y+7)
-		d.hits = append(d.hits, hit{r, func() { d.open(p.defaultMode(), p) }})
+		d.hits = append(d.hits, hit{r, func() { d.open(p.DefaultMode(), p) }})
 		d.contextTargets = append(d.contextTargets, contextTarget{r, p.Name, func() []ui.MenuItem { return d.profileItems(i) }})
 	}
 	if count < len(rows) {
@@ -347,10 +347,10 @@ func (d *desktop) drawTabs(g *gg.Context) {
 		for i := start; i < min(start+count, len(d.tabs)); i++ {
 			t := d.tabs[i]
 			r := ui.Bounds(x, y, tabWidth-4, tabHeight-4)
-			close := d.workspaceTab(g, r, t.title, !d.home && i == d.active, true, !t.finished.Load())
+			close := d.workspaceTab(g, r, t.Title, !d.home && i == d.active, true, !t.Finished.Load())
 			d.hits = append(d.hits, hit{r, func() { d.selectTab(i) }})
 			d.toolbarButton(g, close, "", "close", ui.Ghost, func() { d.closeTab(i) })
-			d.contextTargets = append(d.contextTargets, contextTarget{r, t.title, func() []ui.MenuItem { return d.tabItems(i) }})
+			d.contextTargets = append(d.contextTargets, contextTarget{r, t.Title, func() []ui.MenuItem { return d.tabItems(i) }})
 			x += tabWidth
 		}
 	}
@@ -372,9 +372,9 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 		ui.Fill(g, border, 8, d.style.Ring)
 		ui.Fill(g, border.Inset(1), 7, d.style.Card)
 	}
-	if t.browser != nil {
-		view := t.browser.snapshot()
-		if view.dir != "" {
+	if t.Browser != nil {
+		view := t.Browser.Snapshot()
+		if view.Dir != "" {
 			d.panes = append(d.panes, paneTarget{index: index, card: border})
 			if border.W >= 408 && border.H >= 285 {
 				d.drawFiles(g, border, t, view)
@@ -398,23 +398,23 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 	}
 	d.contextTargets = append(d.contextTargets, contextTarget{border, "Terminal", func() []ui.MenuItem { return d.terminalItems(t) }})
 	dot := s.Ring
-	if t.finished.Load() {
+	if t.Finished.Load() {
 		dot = s.MutedForeground
 	}
 	ui.Fill(g, ui.Bounds(border.X+12, border.Y+11, 6, 6), 3, dot)
 	g.SetFont(d.fonts.chrome)
-	title := ui.Fit(g, d.fonts.chrome, t.title, max(70, border.W*.42))
+	title := ui.Fit(g, d.fonts.chrome, t.Title, max(70, border.W*.42))
 	width, _ := g.MeasureString(title)
 	ui.Label(g, d.fonts.chrome, title, border.X+25, border.Y+18, s.Foreground)
-	if t.profile.Host != "" {
+	if t.Profile.Host != "" {
 		hostX := border.X + 34 + width
-		ui.Label(g, d.fonts.monoSmall, ui.Fit(g, d.fonts.monoSmall, "("+t.profile.Host+")", border.X+border.W-hostX-95), hostX, border.Y+18, s.MutedForeground)
+		ui.Label(g, d.fonts.monoSmall, ui.Fit(g, d.fonts.monoSmall, "("+t.Profile.Host+")", border.X+border.W-hostX-95), hostX, border.Y+18, s.MutedForeground)
 	}
-	mode := t.mode
+	mode := t.Mode
 	if mode == "Local" {
 		mode = "PTY"
 	}
-	if t.finished.Load() {
+	if t.Finished.Load() {
 		mode = "Finalizada"
 	}
 	g.SetFont(d.fonts.monoSmall)
@@ -424,15 +424,15 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 	grid := terminalGrid(border)
 	cols, rows := d.gridSize(grid)
 	lineHeight := d.lineHeight()
-	t.resize(cols, rows)
-	view := t.snapshot()
+	t.Resize(cols, rows)
+	view := t.Snapshot()
 	d.panes = append(d.panes, paneTarget{index: index, card: border, grid: grid, view: view})
 	if index == d.active {
 		d.grid, d.last = grid, view
 	}
 
-	start, end := min(t.selStart, t.selEnd), max(t.selStart, t.selEnd)
-	for i, cell := range view.cells {
+	start, end := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
+	for i, cell := range view.Cells {
 		bg := cell.Style.Bg
 		if cell.Style.Attrs&uv.AttrReverse != 0 {
 			bg = cell.Style.Fg
@@ -444,17 +444,17 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 			bg = terminalSelection
 		}
 		if bg != nil {
-			x := grid.X + float64(i%view.cols)*d.fonts.cellWidth
-			y := grid.Y + float64(i/view.cols)*lineHeight
+			x := grid.X + float64(i%view.Cols)*d.fonts.cellWidth
+			y := grid.Y + float64(i/view.Cols)*lineHeight
 			ui.Fill(g, ui.Bounds(x, y, d.fonts.cellWidth, lineHeight), 0, bg)
 		}
 	}
-	for i, cell := range view.cells {
+	for i, cell := range view.Cells {
 		if cell.Content == "" || cell.Content == " " || cell.Style.Attrs&uv.AttrConceal != 0 {
 			continue
 		}
-		x := grid.X + float64(i%view.cols)*d.fonts.cellWidth
-		y := grid.Y + float64(i/view.cols)*lineHeight
+		x := grid.X + float64(i%view.Cols)*d.fonts.cellWidth
+		y := grid.Y + float64(i/view.Cols)*lineHeight
 		fg := cell.Style.Fg
 		if cell.Style.Attrs&uv.AttrReverse != 0 {
 			fg = cell.Style.Bg
@@ -474,9 +474,9 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 			ui.Line(g, x, y+lineHeight-3, x+float64(cell.Width)*d.fonts.cellWidth, y+lineHeight-3, fg)
 		}
 	}
-	if index == d.active && view.showCursor && d.form == nil && d.tool == nil {
-		x := grid.X + float64(view.cursor.X)*d.fonts.cellWidth
-		y := grid.Y + float64(view.cursor.Y)*lineHeight
+	if index == d.active && view.ShowCursor && d.form == nil && d.tool == nil {
+		x := grid.X + float64(view.Cursor.X)*d.fonts.cellWidth
+		y := grid.Y + float64(view.Cursor.Y)*lineHeight
 		ui.Fill(g, ui.Bounds(x, y+lineHeight-3, d.fonts.cellWidth, 2), 0, terminalAccent)
 	}
 }

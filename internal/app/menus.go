@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"log"
@@ -6,6 +6,8 @@ import (
 	"github.com/gogpu/gg"
 	gc "github.com/gogpu/gpucontext"
 
+	"nexoterm.local/nexoterm/internal/config"
+	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
 
@@ -21,7 +23,7 @@ func action(icon, title, shortcut string, fn func()) ui.MenuItem {
 
 func (d *desktop) newItems() []ui.MenuItem {
 	return []ui.MenuItem{
-		action("terminal", "Terminal local", "Ctrl+Mayús+T", func() { d.open("Local", profile{}) }),
+		action("terminal", "Terminal local", "Ctrl+Mayús+T", func() { d.open("Local", config.Profile{}) }),
 		action("link", "Conexión SSH", "Ctrl+Mayús+N", func() { d.connect("SSH") }),
 		action("folder", "Explorador SFTP", "", func() { d.connect("Archivos") }),
 		action("terminal", "Consola SFTP", "", func() { d.connect("SFTP") }),
@@ -114,43 +116,43 @@ func (d *desktop) profileItems(i int) []ui.MenuItem {
 func (d *desktop) tabItems(i int) []ui.MenuItem {
 	t := d.tabs[i]
 	var items []ui.MenuItem
-	if t.tunnel != nil {
+	if t.Tunnel != nil {
 		items = append(items, action("link", "Administrar túneles", "", d.openTunnels))
 	} else {
-		items = append(items, action("refresh", "Abrir otra sesión", "", func() { d.open(t.mode, t.profile) }))
+		items = append(items, action("refresh", "Abrir otra sesión", "", func() { d.open(t.Mode, t.Profile) }))
 	}
-	if t.mode == "SSH" || t.mode == "SFTP" {
-		items = append(items, action("folder", "Explorar archivos", "", func() { d.open("Archivos", t.profile) }))
+	if t.Mode == "SSH" || t.Mode == "SFTP" {
+		items = append(items, action("folder", "Explorar archivos", "", func() { d.open("Archivos", t.Profile) }))
 	}
 	items = append(items, ui.MenuItem{}, ui.MenuItem{Icon: "close", Title: "Cerrar pestaña", Shortcut: "Ctrl+Mayús+W", Destructive: true, Action: func() { d.closeTab(i) }})
 	return items
 }
 
-func (d *desktop) terminalItems(t *terminal) []ui.MenuItem {
+func (d *desktop) terminalItems(t *session.Terminal) []ui.MenuItem {
 	items := []ui.MenuItem{
 		action("copy", "Copiar selección", "Ctrl+Mayús+C", nil),
 		action("paste", "Pegar", "Ctrl+Mayús+V", nil),
 		{},
 		action("down", "Volver al final", "", nil),
 	}
-	if t.selStart >= 0 {
+	if t.SelStart >= 0 {
 		items[0].Action = d.copySelection
 	}
-	if !t.finished.Load() {
+	if !t.Finished.Load() {
 		items[1].Action = d.pasteTerminal
 	}
-	if t.mode == "SSH" || t.mode == "SFTP" {
-		items = append(items, action("folder", "Abrir archivos", "", func() { d.open("Archivos", t.profile) }))
+	if t.Mode == "SSH" || t.Mode == "SFTP" {
+		items = append(items, action("folder", "Abrir archivos", "", func() { d.open("Archivos", t.Profile) }))
 	}
-	if t.offset > 0 {
-		items[3].Action = func() { d.scrollTerminal(-t.offset) }
+	if t.Offset > 0 {
+		items[3].Action = func() { d.scrollTerminal(-t.Offset) }
 	}
 	return items
 }
 
 func (d *desktop) editProfile(i int) {
 	p := d.profiles[i]
-	d.form = &connection{mode: p.defaultMode(), editIndex: i, fields: [5]ui.TextInput{ui.NewTextInput(p.Host), ui.NewTextInput(p.User), ui.NewTextInput(p.Port), ui.NewTextInput(p.Name), ui.NewTextInput(p.Folder)}}
+	d.form = &connection{mode: p.DefaultMode(), editIndex: i, fields: [5]ui.TextInput{ui.NewTextInput(p.Host), ui.NewTextInput(p.User), ui.NewTextInput(p.Port), ui.NewTextInput(p.Name), ui.NewTextInput(p.Folder)}}
 	d.form.focus.Set(formInputs[0])
 }
 
@@ -163,9 +165,9 @@ func (d *desktop) copyText(text string) {
 }
 
 func (d *desktop) pasteTerminal() {
-	if t := d.current(); t != nil && !t.showingFiles() {
+	if t := d.current(); t != nil && !t.ShowingFiles() {
 		if text, err := d.app.ClipboardRead(); err == nil && text != "" {
-			d.send(t, terminalInput{text: text, paste: true})
+			d.send(t, session.Input{Text: text, Paste: true})
 		}
 	}
 }

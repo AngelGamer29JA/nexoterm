@@ -1,10 +1,13 @@
-package main
+package app
 
 import (
 	"testing"
+	"time"
 
 	gc "github.com/gogpu/gpucontext"
 
+	"nexoterm.local/nexoterm/internal/config"
+	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
 
@@ -70,7 +73,7 @@ func TestProfileLifecycle(t *testing.T) {
 	typeText(d, "web")
 	tabTo(t, d, &d.form.focus, "save")
 	tap(d, gc.KeyEnter, 0)
-	want := profile{Name: "web", Host: "web.example", Port: "2222", Mode: "SSH"}
+	want := config.Profile{Name: "web", Host: "web.example", Port: "2222", Mode: "SSH"}
 	assertSaved(t, want)
 	if d.form != nil {
 		t.Fatal("the form stayed open after saving")
@@ -112,9 +115,9 @@ func TestProfileLifecycle(t *testing.T) {
 	assertSaved(t)
 }
 
-func assertSaved(t *testing.T, want ...profile) {
+func assertSaved(t *testing.T, want ...config.Profile) {
 	t.Helper()
-	got, err := loadProfiles()
+	got, err := config.LoadProfiles()
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("saved profiles = %+v, err = %v; want %+v", got, err, want)
 	}
@@ -125,14 +128,14 @@ func assertSaved(t *testing.T, want ...profile) {
 	}
 }
 
-func startCat(t *testing.T, title string) *terminal {
+func startCat(t *testing.T, title string) *session.Terminal {
 	t.Helper()
-	tab, err := startProgram("Local", profile{}, "/bin/cat", nil, 80, 24, func() {})
+	tab, err := session.StartProgram("Local", config.Profile{}, "/bin/cat", nil, 80, 24, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(tab.close)
-	tab.title = title
+	t.Cleanup(tab.Close)
+	tab.Title = title
 	return tab
 }
 
@@ -145,12 +148,14 @@ func TestClosingATabKeepsTheActiveOne(t *testing.T) {
 	// The close button is 24 px from the right edge of the 139 px wide tab.
 	click(d, gc.MouseButtonLeft, sidebarWidth+70+139-14, headerBottom+20)
 	if len(d.tabs) != 1 || d.current() != second {
-		t.Fatalf("%d tabs left, active %q", len(d.tabs), d.current().title)
+		t.Fatalf("%d tabs left, active %q", len(d.tabs), d.current().Title)
 	}
-	select {
-	case <-first.done:
-	default:
-		t.Fatal("the closed tab's program is still running")
+	deadline := time.Now().Add(5 * time.Second)
+	for !first.Finished.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the closed tab's program is still running")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	tap(d, gc.KeyW, gc.ModControl|gc.ModShift)
 	if len(d.tabs) != 0 || !d.home {
@@ -161,8 +166,8 @@ func TestClosingATabKeepsTheActiveOne(t *testing.T) {
 func TestClickingAPaneMovesTheKeyboard(t *testing.T) {
 	d := testDesktop(t)
 	left, right := idleTerminal(), idleTerminal()
-	d.addTerminal(left)
-	d.addTerminal(right)
+	d.addTerminal(left.Terminal)
+	d.addTerminal(right.Terminal)
 	d.layout = twoColumns
 	d.selectTab(0)
 	frame(d)
@@ -177,7 +182,7 @@ func TestClickingAPaneMovesTheKeyboard(t *testing.T) {
 func TestSelectingCopyingAndPasting(t *testing.T) {
 	d := testDesktop(t)
 	tab := terminalShowing("hola mundo")
-	d.addTerminal(tab)
+	d.addTerminal(tab.Terminal)
 	frame(d)
 	cell := func(col int) (float64, float64) {
 		return d.grid.X + (float64(col)+.5)*d.fonts.cellWidth, d.grid.Y + d.lineHeight()/2
@@ -192,7 +197,7 @@ func TestSelectingCopyingAndPasting(t *testing.T) {
 		t.Fatalf("copied %q", got)
 	}
 	tap(d, gc.KeyV, gc.ModControl|gc.ModShift)
-	if got := <-tab.input; got.text != "hola" || !got.paste {
+	if got := <-tab.input; got.Text != "hola" || !got.Paste {
 		t.Fatalf("pasted %+v", got)
 	}
 }
@@ -200,7 +205,7 @@ func TestSelectingCopyingAndPasting(t *testing.T) {
 func TestClosingTheWindowAsksWhileSessionsRun(t *testing.T) {
 	d := testDesktop(t)
 	window := d.app.(*fakeWindow)
-	d.addTerminal(idleTerminal())
+	d.addTerminal(idleTerminal().Terminal)
 	d.requestWindowClose()
 	frame(d)
 	if window.closed || d.tool == nil {
@@ -227,7 +232,7 @@ func TestFontSizeButtonIsSaved(t *testing.T) {
 	frame(d)
 	tabTo(t, d, &d.tool.focus, "larger")
 	tap(d, gc.KeyEnter, 0)
-	saved, err := readConfig[terminalSettings]("terminal.json")
+	saved, err := config.Load[config.Settings]("terminal.json")
 	if err != nil || saved.FontSize != 15 || d.fonts.cellWidth <= before {
 		t.Fatalf("saved %d px, err = %v, cell %v → %v", saved.FontSize, err, before, d.fonts.cellWidth)
 	}
@@ -237,14 +242,14 @@ func TestMacroReachesTheTerminalAfterConfirming(t *testing.T) {
 	configDir(t)
 	d := testDesktop(t)
 	tab := idleTerminal()
-	d.addTerminal(tab)
+	d.addTerminal(tab.Terminal)
 	d.editMacro(-1)
 	frame(d)
 	typeText(d, "disco")
 	tabTo(t, d, &d.tool.focus, "command")
 	typeText(d, "df -h")
 	tap(d, gc.KeyEnter, 0)
-	if saved, err := readConfig[[]commandMacro]("macros.json"); err != nil || len(saved) != 1 || saved[0] != (commandMacro{"disco", "df -h"}) {
+	if saved, err := config.Load[[]config.Macro]("macros.json"); err != nil || len(saved) != 1 || saved[0] != (config.Macro{Name: "disco", Command: "df -h"}) {
 		t.Fatalf("saved macros = %+v, err = %v", saved, err)
 	}
 	d.macrosSidebar = true
@@ -254,7 +259,7 @@ func TestMacroReachesTheTerminalAfterConfirming(t *testing.T) {
 		t.Fatal("the macro was not offered for confirmation")
 	}
 	tap(d, gc.KeyEnter, 0)
-	if got := <-tab.input; got.text != "df -h\r" {
+	if got := <-tab.input; got.Text != "df -h\r" {
 		t.Fatalf("sent %+v", got)
 	}
 }
