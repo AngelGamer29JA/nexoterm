@@ -72,7 +72,7 @@ func TestScreensLookTheSame(t *testing.T) {
 		{"ajustes", func(d *desktop) { d.openSettings() }},
 		{"atajos", func(d *desktop) { d.showShortcuts() }},
 		{"macros", func(d *desktop) {
-			d.macrosSidebar = true
+			d.section = showMacros
 			d.macros = []config.Macro{{Name: "Uso de disco", Command: "df -h"}, {Name: "Registros", Command: "journalctl -f"}}
 		}},
 		{"editar-macro", func(d *desktop) { d.editMacro(-1) }},
@@ -84,7 +84,7 @@ func TestScreensLookTheSame(t *testing.T) {
 			d.openTunnels()
 		}},
 		{"tunel-nuevo", func(d *desktop) { d.openTunnelForm("") }},
-		{"archivos", func(d *desktop) { d.addTerminal(remoteFiles()); d.filesSidebar = true }},
+		{"archivos", func(d *desktop) { d.addTerminal(remoteFiles()); d.section = showFiles }},
 		{"terminal", func(d *desktop) { d.addTerminal(terminalShowing(colorSample).Terminal) }},
 		{"dos-columnas", func(d *desktop) {
 			d.addTerminal(terminalShowing("$ uno").Terminal)

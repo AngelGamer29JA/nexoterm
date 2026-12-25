@@ -15,6 +15,11 @@
 `config`, y ninguno de los dos dibuja nada. La maqueta original está en
 `docs/maqueta.html`.
 
+En `internal/app`, el estado de la ventana está repartido en partes en
+`state.go`. Los atajos se definen una sola vez, en `shortcuts.go`; el teclado,
+los menús y la ayuda los leen de ahí. Las posiciones se calculan desde
+`headerBottom` y `toolbarRow`.
+
 ## Antes de enviar un cambio
 
 ```sh

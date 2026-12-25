@@ -13,7 +13,6 @@ import (
 const (
 	toolbarHeight = 44
 	headerBottom  = titleHeight + toolbarHeight
-	sidebarShift  = headerBottom - 52
 	tabHeight     = 36
 	footerHeight  = 29
 )
@@ -31,18 +30,6 @@ type paneTarget struct {
 	index      int
 	card, grid rect
 	view       session.View
-}
-
-func (d *desktop) sidebarEdge() float64 {
-	if d.sidebarHidden {
-		return 0
-	}
-	return sidebarWidth
-}
-
-func (d *desktop) focusProfileSearch() {
-	d.sidebarHidden, d.filesSidebar, d.macrosSidebar, d.quickFocus = false, false, false, false
-	d.searching = true
 }
 
 func (d *desktop) selectTab(index int) {
@@ -211,31 +198,4 @@ func (d *desktop) drawFooter(g *gg.Context) {
 	status = ui.Fit(g, d.fonts.monoSmall, status, d.width*.48)
 	w, _ := g.MeasureString(status)
 	ui.Label(g, d.fonts.monoSmall, status, d.width-13-w, y+18, d.style.MutedForeground)
-}
-
-type profileRow struct {
-	folder string
-	index  int // -1 is a folder header
-}
-
-func (d *desktop) profileRows(matches []int) []profileRow {
-	groups := make(map[string][]int)
-	var folders []string
-	for _, i := range matches {
-		folder := d.profiles[i].Folder
-		if _, ok := groups[folder]; !ok {
-			folders = append(folders, folder)
-		}
-		groups[folder] = append(groups[folder], i)
-	}
-	var rows []profileRow
-	for _, folder := range folders {
-		rows = append(rows, profileRow{folder: folder, index: -1})
-		if !d.closedFolders[folder] || d.profileQuery.Value() != "" {
-			for _, i := range groups[folder] {
-				rows = append(rows, profileRow{index: i})
-			}
-		}
-	}
-	return rows
 }

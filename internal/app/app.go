@@ -20,67 +20,29 @@ import (
 
 type rect = ui.Rect
 
-type hit struct {
-	rect
-	action func()
-}
-
-type connection struct {
-	editIndex     int
-	confirmDelete bool
-	mode          string
-	fields        [5]ui.TextInput // host, user, port, name, folder
-	focus         ui.FocusOrder
-	error         string
-	invalid       string
-}
-
+// desktop is the whole window. Its parts are embedded, and each one owns the
+// state of one area.
 type desktop struct {
-	app            window
-	version        string
-	customChrome   bool
-	titleMenu      int
-	canvas         *ggcanvas.Canvas
-	fonts          fonts
-	style          ui.Style
-	light          bool
-	tabs           []*session.Terminal
-	active         int
-	home           bool
-	sidebarHidden  bool
-	filesSidebar   bool
-	macrosSidebar  bool
-	macros         []config.Macro
-	macroOffset    int
-	tool           *utilityDialog
-	settings       config.Settings
-	multiExec      bool
-	quick          ui.TextInput
-	quickFocus     bool
-	quickError     string
-	layout         paneLayout
-	panes          []paneTarget
-	profiles       []config.Profile
-	form           *connection
-	hits           []hit
-	contextTargets []contextTarget
-	menu           *ui.Menu
-	contextPopup   *x11Popup
-	pendingContext func(float64, float64)
-	hoverX, hoverY float64
-	grid           rect
-	last           session.View
-	status         string
-	firstProfile   int
-	closedFolders  map[string]bool
-	profileQuery   ui.TextInput
-	textTargets    []textTarget
-	textDrag       *textTarget
-	textCursor     bool
-	inputMeasure   *gg.Context
-	searching      bool
-	suppressText   bool
-	width, height  float64
+	workspace
+	sidebar
+	quickConnect
+	overlays
+	pointer
+
+	app           window
+	version       string
+	customChrome  bool
+	canvas        *ggcanvas.Canvas
+	fonts         fonts
+	style         ui.Style
+	light         bool
+	settings      config.Settings
+	profiles      []config.Profile
+	macros        []config.Macro
+	status        string
+	inputMeasure  *gg.Context
+	suppressText  bool
+	width, height float64
 }
 
 // Run opens the window and blocks until it closes. icon is a PNG.
@@ -179,13 +141,6 @@ func Run(version string, icon []byte) error {
 	return app.Run()
 }
 
-func (d *desktop) current() *session.Terminal {
-	if d.home || len(d.tabs) == 0 {
-		return nil
-	}
-	return d.tabs[d.active]
-}
-
 func (d *desktop) open(mode string, p config.Profile) {
 	if !d.canOpen() {
 		return
@@ -208,101 +163,16 @@ func (d *desktop) canOpen() bool {
 	return false
 }
 
+func (d *desktop) closeActiveTab() {
+	if !d.home && len(d.tabs) != 0 {
+		d.closeTab(d.active)
+	}
+}
+
 func (d *desktop) addTerminal(t *session.Terminal) {
 	d.tabs = append(d.tabs, t)
 	d.selectTab(len(d.tabs) - 1)
 	d.status = ""
-}
-
-func (d *desktop) closeTab(index int) {
-	d.panes = d.panes[:0]
-	d.tabs[index].Close()
-	copy(d.tabs[index:], d.tabs[index+1:])
-	d.tabs[len(d.tabs)-1] = nil
-	d.tabs = d.tabs[:len(d.tabs)-1]
-	if index < d.active {
-		d.active--
-	}
-	d.active = max(0, min(d.active, len(d.tabs)-1))
-	if len(d.tabs) == 0 {
-		d.home = true
-	}
-}
-
-func (d *desktop) connect(mode string) {
-	d.searching = false
-	d.quickFocus = false
-	d.form = &connection{mode: mode, editIndex: -1}
-	d.form.focus.Set(formInputs[0])
-}
-
-func (d *desktop) submit(save, open bool) {
-	f := d.form
-	p := config.Profile{
-		Host: strings.TrimSpace(f.fields[0].Value()), User: strings.TrimSpace(f.fields[1].Value()),
-		Port: strings.TrimSpace(f.fields[2].Value()), Name: strings.TrimSpace(f.fields[3].Value()), Folder: strings.TrimSpace(f.fields[4].Value()), Mode: f.mode,
-	}
-	if field, err := p.InvalidField(); err != nil {
-		f.invalid = field
-		f.focus.Set(field)
-		f.error = err.Error()
-		return
-	}
-	if !save {
-		d.open(f.mode, p)
-		if d.status != "" {
-			f.error = d.status
-			return
-		}
-		d.form = nil
-		return
-	}
-	if p.Name == "" {
-		p.Name = p.Host
-	}
-	profiles := append([]config.Profile(nil), d.profiles...)
-	index := f.editIndex
-	if index < 0 {
-		index = len(profiles)
-	}
-	for i, existing := range profiles {
-		if i != index && strings.EqualFold(existing.Name, p.Name) {
-			f.error = "Ya existe un perfil con ese nombre"
-			f.invalid = "name"
-			f.focus.Set("name")
-			return
-		}
-	}
-	if index == len(profiles) {
-		profiles = append(profiles, p)
-	} else {
-		profiles[index] = p
-	}
-	if err := config.SaveProfiles(profiles); err != nil {
-		f.error = "No se pudo guardar el perfil: " + err.Error()
-		return
-	}
-	d.profiles = profiles
-	d.profileQuery = ui.TextInput{}
-	d.firstProfile = 0
-	delete(d.closedFolders, p.Folder)
-	d.status = "Perfil guardado: " + p.Name
-	d.form = nil
-	if open {
-		d.open(f.mode, p)
-	}
-}
-
-func (d *desktop) removeProfile(index int) {
-	profiles := append([]config.Profile(nil), d.profiles[:index]...)
-	profiles = append(profiles, d.profiles[index+1:]...)
-	if err := config.SaveProfiles(profiles); err != nil {
-		d.status = err.Error()
-		return
-	}
-	d.status = "Perfil eliminado: " + d.profiles[index].Name
-	d.profiles = profiles
-	d.firstProfile = min(d.firstProfile, max(0, len(profiles)-d.visibleProfiles()))
 }
 
 func (d *desktop) textInput(s string) {
@@ -322,15 +192,4 @@ func (d *desktop) textInput(s string) {
 		}
 	}
 	d.app.RequestRedraw()
-}
-
-func (d *desktop) matchingProfiles() []int {
-	var matches []int
-	filter := strings.ToLower(strings.TrimSpace(d.profileQuery.Value()))
-	for i, p := range d.profiles {
-		if strings.Contains(strings.ToLower(p.Name+" "+p.Host+" "+p.User+" "+p.Folder), filter) {
-			matches = append(matches, i)
-		}
-	}
-	return matches
 }

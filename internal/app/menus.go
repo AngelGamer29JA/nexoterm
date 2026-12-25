@@ -23,8 +23,8 @@ func action(icon, title, shortcut string, fn func()) ui.MenuItem {
 
 func (d *desktop) newItems() []ui.MenuItem {
 	return []ui.MenuItem{
-		action("terminal", "Terminal local", "Ctrl+Mayús+T", func() { d.open("Local", config.Profile{}) }),
-		action("link", "Conexión SSH", "Ctrl+Mayús+N", func() { d.connect("SSH") }),
+		action("terminal", "Terminal local", cmdNewTerminal.keys(), func() { d.open("Local", config.Profile{}) }),
+		action("link", "Conexión SSH", cmdNewSession.keys(), func() { d.connect("SSH") }),
 		action("folder", "Explorador SFTP", "", func() { d.connect("Archivos") }),
 		action("terminal", "Consola SFTP", "", func() { d.connect("SFTP") }),
 		action("link", "Túneles SSH", "", d.openTunnels),
@@ -78,7 +78,7 @@ func (d *desktop) pollContextPopup() {
 
 func (d *desktop) commandPalette() {
 	items := d.newItems()
-	items = append(items, action("search", "Buscar perfiles", "Ctrl+Mayús+F", d.focusProfileSearch))
+	items = append(items, action("search", "Buscar perfiles", cmdFindProfile.keys(), d.focusProfileSearch))
 	if t := d.current(); t != nil {
 		items = append(items, d.tabItems(d.active)...)
 	}
@@ -124,14 +124,14 @@ func (d *desktop) tabItems(i int) []ui.MenuItem {
 	if t.Mode == "SSH" || t.Mode == "SFTP" {
 		items = append(items, action("folder", "Explorar archivos", "", func() { d.open("Archivos", t.Profile) }))
 	}
-	items = append(items, ui.MenuItem{}, ui.MenuItem{Icon: "close", Title: "Cerrar pestaña", Shortcut: "Ctrl+Mayús+W", Destructive: true, Action: func() { d.closeTab(i) }})
+	items = append(items, ui.MenuItem{}, ui.MenuItem{Icon: "close", Title: "Cerrar pestaña", Shortcut: cmdCloseTab.keys(), Destructive: true, Action: func() { d.closeTab(i) }})
 	return items
 }
 
 func (d *desktop) terminalItems(t *session.Terminal) []ui.MenuItem {
 	items := []ui.MenuItem{
-		action("copy", "Copiar selección", "Ctrl+Mayús+C", nil),
-		action("paste", "Pegar", "Ctrl+Mayús+V", nil),
+		action("copy", "Copiar selección", cmdCopy.keys(), nil),
+		action("paste", "Pegar", cmdPaste.keys(), nil),
 		{},
 		action("down", "Volver al final", "", nil),
 	}
@@ -148,12 +148,6 @@ func (d *desktop) terminalItems(t *session.Terminal) []ui.MenuItem {
 		items[3].Action = func() { d.scrollTerminal(-t.Offset) }
 	}
 	return items
-}
-
-func (d *desktop) editProfile(i int) {
-	p := d.profiles[i]
-	d.form = &connection{mode: p.DefaultMode(), editIndex: i, fields: [5]ui.TextInput{ui.NewTextInput(p.Host), ui.NewTextInput(p.User), ui.NewTextInput(p.Port), ui.NewTextInput(p.Name), ui.NewTextInput(p.Folder)}}
-	d.form.focus.Set(formInputs[0])
 }
 
 func (d *desktop) copyText(text string) {
@@ -187,9 +181,7 @@ func (d *desktop) drawMenu(g *gg.Context) {
 	if p == nil {
 		return
 	}
-	d.hits = d.hits[:0]
-	d.contextTargets = d.contextTargets[:0]
-	d.textTargets = d.textTargets[:0]
+	d.clearTargets()
 	layout := d.style.DrawMenu(g, ui.Bounds(0, 0, d.width, d.height), p, d.hoverX, d.hoverY)
 	for _, row := range layout.Rows {
 		d.hits = append(d.hits, hit{row.Bounds, func() { d.menu = nil; row.Action() }})
