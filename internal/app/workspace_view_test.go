@@ -1,27 +1,6 @@
-package main
+package app
 
 import "testing"
-
-func TestParseQuickTarget(t *testing.T) {
-	for _, tt := range []struct {
-		input, host, user, port string
-	}{
-		{"dev.example", "dev.example", "", ""},
-		{"ops@server.example:2222", "server.example", "ops", "2222"},
-		{" ssh://ops@[2001:db8::1]:22 ", "2001:db8::1", "ops", "22"},
-		{"2001:db8::1", "2001:db8::1", "", ""},
-	} {
-		got, err := parseQuickTarget(tt.input)
-		if err != nil || got.Host != tt.host || got.User != tt.user || got.Port != tt.port {
-			t.Fatalf("parseQuickTarget(%q) = %+v, %v", tt.input, got, err)
-		}
-	}
-	for _, input := range []string{"", "ops:secret@server", "server:0", "-F", "ssh://server/path", "http://server", "server:"} {
-		if _, err := parseQuickTarget(input); err == nil {
-			t.Fatalf("accepted invalid target %q", input)
-		}
-	}
-}
 
 func TestSplitPaneBounds(t *testing.T) {
 	d := &desktop{width: 720, height: 540}

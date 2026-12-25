@@ -1,14 +1,12 @@
-package main
+package app
 
 import (
-	"errors"
 	"fmt"
-	"net"
-	"net/url"
-	"strings"
 
 	"github.com/gogpu/gg"
 
+	"nexoterm.local/nexoterm/internal/config"
+	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
 
@@ -32,7 +30,7 @@ const (
 type paneTarget struct {
 	index      int
 	card, grid rect
-	view       terminalView
+	view       session.View
 }
 
 func (d *desktop) sidebarEdge() float64 {
@@ -49,7 +47,7 @@ func (d *desktop) focusProfileSearch() {
 
 func (d *desktop) selectTab(index int) {
 	if previous := d.current(); previous != nil && index != d.active {
-		previous.selecting = false
+		previous.Selecting = false
 	}
 	d.home = false
 	d.active = index
@@ -110,7 +108,7 @@ func (d *desktop) drawPanes(g *gg.Context) {
 		} else {
 			d.style.Panel(g, card, 8)
 			r := ui.Bounds(card.X+(card.W-160)/2, card.Y+(card.H-34)/2, 160, 34)
-			d.control(g, r, "Terminal local", "plus", ui.Outline, func() { d.open("Local", profile{}) })
+			d.control(g, r, "Terminal local", "plus", ui.Outline, func() { d.open("Local", config.Profile{}) })
 		}
 	}
 }
@@ -158,53 +156,14 @@ func (d *desktop) drawHome(g *gg.Context) {
 		}
 		ui.Icon(g, "server", card.X+11, card.Y+13, d.style.MutedForeground)
 		ui.Label(g, d.fonts.bold, ui.Fit(g, d.fonts.bold, p.Name, card.W-45), card.X+34, card.Y+25, d.style.Foreground)
-		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, profileAddress(p), card.W-27), card.X+12, card.Y+49, d.style.MutedForeground)
-		d.hits = append(d.hits, hit{card, func() { d.open(p.defaultMode(), p) }})
+		ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, p.Address(), card.W-27), card.X+12, card.Y+49, d.style.MutedForeground)
+		d.hits = append(d.hits, hit{card, func() { d.open(p.DefaultMode(), p) }})
 		d.contextTargets = append(d.contextTargets, contextTarget{card, p.Name, func() []ui.MenuItem { return d.profileItems(i) }})
 	}
 }
 
-func profileAddress(p profile) string {
-	if p.Mode == "Serial" {
-		return p.Host
-	}
-	address := p.Host
-	if p.Port != "" {
-		address = net.JoinHostPort(p.Host, p.Port)
-	}
-	if p.User != "" {
-		address = p.User + "@" + address
-	}
-	return address
-}
-
-func parseQuickTarget(text string) (profile, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return profile{}, errors.New("Ingresa un host para conectarte")
-	}
-	if net.ParseIP(text) != nil {
-		return profile{Host: text}, nil
-	}
-	if !strings.Contains(text, "://") {
-		text = "ssh://" + text
-	}
-	u, err := url.Parse(text)
-	if err != nil || u.Scheme != "ssh" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.HasSuffix(u.Host, ":") {
-		return profile{}, errors.New("Usa el formato usuario@host:puerto")
-	}
-	p := profile{Host: u.Hostname(), Port: u.Port()}
-	if u.User != nil {
-		if _, set := u.User.Password(); set {
-			return profile{}, errors.New("Introduce la contraseña solo cuando OpenSSH la solicite")
-		}
-		p.User = u.User.Username()
-	}
-	return p, p.validate()
-}
-
 func (d *desktop) submitQuick() {
-	p, err := parseQuickTarget(d.quick.Value())
+	p, err := config.ParseTarget(d.quick.Value())
 	if err != nil {
 		d.quickFocus = true
 		d.quickError = err.Error()
@@ -222,16 +181,16 @@ func (d *desktop) drawFooter(g *gg.Context) {
 	d.style.Separator(g, 0, y, d.width, y)
 	left, accent := "Inicio", false
 	if t := d.current(); t != nil {
-		left = t.mode
-		if t.mode == "Local" {
+		left = t.Mode
+		if t.Mode == "Local" {
 			left = "Terminal local"
 		} else {
-			left += " · " + profileAddress(t.profile)
+			left += " · " + t.Profile.Address()
 		}
-		if t.finished.Load() {
+		if t.Finished.Load() {
 			left += " · Finalizada"
 		}
-		accent = !t.finished.Load()
+		accent = !t.Finished.Load()
 	}
 	ink := d.style.MutedForeground
 	if accent {

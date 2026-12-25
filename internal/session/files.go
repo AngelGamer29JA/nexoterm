@@ -1,4 +1,4 @@
-package main
+package session
 
 import (
 	"errors"
@@ -16,30 +16,32 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/pkg/sftp"
+
+	"nexoterm.local/nexoterm/internal/config"
 )
 
-type fileBrowser struct {
+type FileBrowser struct {
 	mu     sync.Mutex
 	client *sftp.Client
-	state  fileView
+	state  FileView
 	redraw func()
 
-	selection string
-	offset    int
+	Selection string
+	Offset    int
 }
 
-type fileView struct {
-	dir    string
-	files  []os.FileInfo
-	busy   bool
-	status string
+type FileView struct {
+	Dir    string
+	Files  []os.FileInfo
+	Busy   bool
+	Status string
 }
 
-func openFileBrowser(p profile, cols, rows int, redraw func()) (*terminal, error) {
-	if err := p.validate(); err != nil {
+func openFileBrowser(p config.Profile, cols, rows int, redraw func()) (*Terminal, error) {
+	if err := p.Validate(); err != nil {
 		return nil, err
 	}
-	program, args := p.command("SSH")
+	program, args := command(p, "SSH")
 	args = append([]string{"-T", "-s", "-o", "ClearAllForwardings=yes"}, args[1:]...)
 	cmd := exec.Command(program, append(args, "sftp")...)
 	// The SSH subsystem speaks binary SFTP on stdin/stdout. A separate
@@ -70,8 +72,8 @@ func openFileBrowser(p profile, cols, rows int, redraw func()) (*terminal, error
 		return nil, err
 	}
 	t := attachTerminal("Archivos", p, cmd, master, cols, rows, redraw)
-	b := &fileBrowser{redraw: redraw, state: fileView{busy: true}}
-	t.browser = b
+	b := &FileBrowser{redraw: redraw, state: FileView{Busy: true}}
+	t.Browser = b
 	go func() {
 		client, err := sftp.NewClientPipe(output, input)
 		if err != nil {
@@ -93,26 +95,26 @@ func openFileBrowser(p profile, cols, rows int, redraw func()) (*terminal, error
 	return t, nil
 }
 
-func (b *fileBrowser) snapshot() fileView {
+func (b *FileBrowser) Snapshot() FileView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.state
 }
 
-func (b *fileBrowser) finish(dir string, files []os.FileInfo, status string, err error) {
+func (b *FileBrowser) finish(dir string, files []os.FileInfo, status string, err error) {
 	b.mu.Lock()
 	if err != nil {
 		status = err.Error()
 	} else if dir != "" {
-		b.state.dir, b.state.files = dir, files
+		b.state.Dir, b.state.Files = dir, files
 	}
-	b.state.status = status
-	b.state.busy = false
+	b.state.Status = status
+	b.state.Busy = false
 	b.mu.Unlock()
 	b.redraw()
 }
 
-func (b *fileBrowser) list(client *sftp.Client, dir string) {
+func (b *FileBrowser) list(client *sftp.Client, dir string) {
 	files, err := client.ReadDir(dir)
 	if err != nil {
 		b.finish("", nil, "", err)
@@ -138,25 +140,25 @@ func (b *fileBrowser) list(client *sftp.Client, dir string) {
 	b.finish(dir, files, "", nil)
 }
 
-func (b *fileBrowser) start(task func(*sftp.Client)) {
+func (b *FileBrowser) start(task func(*sftp.Client)) {
 	b.mu.Lock()
-	if b.state.busy || b.client == nil {
+	if b.state.Busy || b.client == nil {
 		b.mu.Unlock()
 		return
 	}
-	b.state.busy = true
-	b.state.status = ""
+	b.state.Busy = true
+	b.state.Status = ""
 	client := b.client
 	b.mu.Unlock()
 	go task(client)
 }
 
-func (b *fileBrowser) changeDir(dir string) {
-	b.selection, b.offset = "", 0
+func (b *FileBrowser) ChangeDir(dir string) {
+	b.Selection, b.Offset = "", 0
 	b.start(func(client *sftp.Client) { b.list(client, dir) })
 }
 
-func (b *fileBrowser) download(remote, local string) {
+func (b *FileBrowser) Download(remote, local string) {
 	b.start(func(client *sftp.Client) {
 		src, err := client.Open(remote)
 		if err != nil {
@@ -179,7 +181,7 @@ func (b *fileBrowser) download(remote, local string) {
 	})
 }
 
-func (b *fileBrowser) upload(local, dir string) {
+func (b *FileBrowser) Upload(local, dir string) {
 	b.start(func(client *sftp.Client) {
 		src, err := os.Open(local)
 		if err != nil {
@@ -205,4 +207,9 @@ func (b *fileBrowser) upload(local, dir string) {
 		}
 		b.list(client, dir)
 	})
+}
+
+// ShowingFiles is false while the browser still shows OpenSSH prompts.
+func (t *Terminal) ShowingFiles() bool {
+	return t.Browser != nil && t.Browser.Snapshot().Dir != ""
 }

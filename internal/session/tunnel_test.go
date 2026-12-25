@@ -1,4 +1,4 @@
-package main
+package session
 
 import (
 	"fmt"
@@ -12,28 +12,30 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"nexoterm.local/nexoterm/internal/config"
 )
 
 func TestTunnelArguments(t *testing.T) {
 	for _, test := range []struct {
-		kind    tunnelKind
+		kind    TunnelKind
 		forward string
 	}{
-		{forwardLocal, "127.0.0.1:5400:[2001:db8::1]:5432"},
-		{forwardRemote, "127.0.0.1:5400:[2001:db8::1]:5432"},
-		{forwardDynamic, "127.0.0.1:5400"},
+		{ForwardLocal, "127.0.0.1:5400:[2001:db8::1]:5432"},
+		{ForwardRemote, "127.0.0.1:5400:[2001:db8::1]:5432"},
+		{ForwardDynamic, "127.0.0.1:5400"},
 	} {
-		s := tunnelSpec{Kind: test.kind, Port: "5400", Destination: "[2001:db8::1]:5432", Bastion: profile{Host: "example.test", User: "ops", Port: "2222"}}
+		s := Tunnel{Kind: test.kind, Port: "5400", Destination: "[2001:db8::1]:5432", Bastion: config.Profile{Host: "example.test", User: "ops", Port: "2222"}}
 		args, err := s.arguments()
 		want := []string{string(test.kind), test.forward, "-p", "2222", "--", "ops@example.test"}
 		if err != nil || !reflect.DeepEqual(args[len(args)-len(want):], want) {
 			t.Fatalf("%s: %q %v", test.kind, args, err)
 		}
 	}
-	for _, spec := range []tunnelSpec{
-		{Kind: forwardLocal, Port: "1234", Destination: "-o:5432", Bastion: profile{Host: "server"}},
-		{Kind: forwardDynamic, Port: "0", Bastion: profile{Host: "server"}},
-		{Kind: forwardDynamic, Port: "1234", Bastion: profile{Host: "-F"}},
+	for _, spec := range []Tunnel{
+		{Kind: ForwardLocal, Port: "1234", Destination: "-o:5432", Bastion: config.Profile{Host: "server"}},
+		{Kind: ForwardDynamic, Port: "0", Bastion: config.Profile{Host: "server"}},
+		{Kind: ForwardDynamic, Port: "1234", Bastion: config.Profile{Host: "-F"}},
 	} {
 		if _, err := spec.arguments(); err == nil {
 			t.Fatalf("accepted invalid tunnel: %+v", spec)
@@ -42,19 +44,19 @@ func TestTunnelArguments(t *testing.T) {
 }
 
 func TestOptionalProtocolArguments(t *testing.T) {
-	serial := profile{Host: "/dev/ttyUSB0", Mode: "Serial"}
-	if err := serial.validate(); err != nil {
+	serial := config.Profile{Host: "/dev/ttyUSB0", Mode: "Serial"}
+	if err := serial.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if got := serialArguments(serial); !reflect.DeepEqual(got, []string{"--baud", "115200", "--", "/dev/ttyUSB0"}) {
 		t.Fatal(got)
 	}
 	serial.Host = "/dev/../../etc/passwd"
-	if serial.validate() == nil {
+	if serial.Validate() == nil {
 		t.Fatal("accepted non-device path")
 	}
-	rdp := profile{Mode: "RDP", Host: "2001:db8::3", User: "AD\\alice"}
-	if err := rdp.validate(); err != nil {
+	rdp := config.Profile{Mode: "RDP", Host: "2001:db8::3", User: "AD\\alice"}
+	if err := rdp.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	if got := rdpArguments(rdp); !reflect.DeepEqual(got, []string{"/v:[2001:db8::3]:3389", "/from-stdin", "/u:AD\\alice"}) {
@@ -62,55 +64,9 @@ func TestOptionalProtocolArguments(t *testing.T) {
 	}
 }
 
-func TestMacroPersistenceAndProfileFolders(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	items := []commandMacro{{Name: "Uso de disco", Command: "df -h"}}
-	if err := writeConfig("macros.json", items); err != nil {
-		t.Fatal(err)
-	}
-	got, err := readConfig[[]commandMacro]("macros.json")
-	if err != nil || !reflect.DeepEqual(got, items) {
-		t.Fatalf("%+v %v", got, err)
-	}
-	d := desktop{profiles: []profile{{Host: "test", Folder: "Trabajo"}, {Host: "lab"}}, closedFolders: map[string]bool{"Trabajo": true}}
-	if rows := d.profileRows(d.matchingProfiles()); len(rows) != 3 {
-		t.Fatalf("folder did not collapse: %+v", rows)
-	}
-	d.profileQuery.Insert("trabajo", 120)
-	if rows := d.profileRows(d.matchingProfiles()); len(rows) != 2 || rows[1].index != 0 {
-		t.Fatalf("search did not expose the matching profile: %+v", rows)
-	}
-}
-
-func TestMultiExecUsesVisibleTerminalsOnly(t *testing.T) {
-	t.Setenv("SHELL", "/bin/sh")
-	d := &desktop{}
-	for range 3 {
-		tab, err := startTerminal("Local", profile{}, 80, 16, func() {})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tab.close()
-		d.tabs = append(d.tabs, tab)
-	}
-	d.panes = []paneTarget{{index: 0}, {index: 1}}
-	d.composeCommand("printf 'MULTI_%s\\n' OK", true)
-	d.tool.primary()
-	deadline := time.Now().Add(2 * time.Second)
-	for !(screenContains(d.tabs[0], "MULTI_OK") && screenContains(d.tabs[1], "MULTI_OK")) {
-		if time.Now().After(deadline) {
-			t.Fatal("visible terminals did not both receive the command")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if screenContains(d.tabs[2], "MULTI_OK") {
-		t.Fatal("the hidden terminal received a broadcast")
-	}
-}
-
-func screenContains(t *terminal, value string) bool {
+func screenContains(t *Terminal, value string) bool {
 	var screen strings.Builder
-	for _, cell := range t.snapshot().cells {
+	for _, cell := range t.Snapshot().Cells {
 		screen.WriteString(cell.Content)
 	}
 	return strings.Contains(screen.String(), value)
@@ -120,7 +76,7 @@ func TestOpenSSHLocalTunnel(t *testing.T) {
 	if os.Getenv("NEXOTERM_TEST_SFTP") != "1" {
 		t.Skip("enable loopback SSH tests with NEXOTERM_TEST_SFTP=1")
 	}
-	listener, config, bastion := localSSHFixture(t)
+	listener, serverConfig, bastion := localSSHFixture(t)
 	reservation, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -130,17 +86,17 @@ func TestOpenSSHLocalTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	serverError := make(chan error, 1)
-	go func() { serverError <- serveTunnelEcho(listener, config) }()
-	spec := tunnelSpec{Kind: forwardLocal, Port: port, Destination: "127.0.0.1:9001", Bastion: bastion}
+	go func() { serverError <- serveTunnelEcho(listener, serverConfig) }()
+	spec := Tunnel{Kind: ForwardLocal, Port: port, Destination: "127.0.0.1:9001", Bastion: bastion}
 	args, err := spec.arguments()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tab, err := startProgram("Túnel", bastion, "ssh", args, 100, 20, func() {})
+	tab, err := StartProgram("Túnel", bastion, "ssh", args, 100, 20, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tab.close()
+	defer tab.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	for !screenContains(tab, "password:") {
 		if time.Now().After(deadline) {
@@ -148,7 +104,7 @@ func TestOpenSSHLocalTunnel(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	tab.send(terminalInput{text: "fixture-password\r"})
+	tab.Send(Input{Text: "fixture-password\r"})
 	var conn net.Conn
 	for {
 		conn, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 100*time.Millisecond)
@@ -174,13 +130,13 @@ func TestOpenSSHLocalTunnel(t *testing.T) {
 	}
 }
 
-func serveTunnelEcho(l net.Listener, config *ssh.ServerConfig) error {
+func serveTunnelEcho(l net.Listener, serverConfig *ssh.ServerConfig) error {
 	c, err := l.Accept()
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	server, channels, requests, err := ssh.NewServerConn(c, config)
+	server, channels, requests, err := ssh.NewServerConn(c, serverConfig)
 	if err != nil {
 		return err
 	}

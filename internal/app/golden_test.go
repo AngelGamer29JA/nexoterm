@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"io/fs"
@@ -8,7 +8,9 @@ import (
 
 	"github.com/gogpu/gg"
 
+	"nexoterm.local/nexoterm/internal/config"
 	"nexoterm.local/nexoterm/internal/golden"
+	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
 
@@ -32,23 +34,15 @@ func (f fakeFile) ModTime() time.Time { return time.Time{} }
 func (f fakeFile) IsDir() bool        { return f.mode.IsDir() }
 func (f fakeFile) Sys() any           { return nil }
 
-func terminalShowing(text string) *terminal {
-	t := idleTerminal()
-	_, _ = t.emulator.Write([]byte(text))
-	return t
-}
-
-func remoteFiles() *terminal {
-	t := idleTerminal()
-	t.mode, t.title = "Archivos", "nas"
-	t.profile = profile{Name: "nas", Host: "nas.example", User: "angel"}
-	files := []os.FileInfo{
+func remoteFiles() *session.Terminal {
+	tab, _ := session.Detached("Archivos", "nas", "", &session.FileView{Dir: "/home/angel", Files: []os.FileInfo{
 		fakeFile{"documentos", 0, fs.ModeDir | 0755},
 		fakeFile{"informe.pdf", 2_400_000, 0644},
 		fakeFile{"notas.txt", 512, 0600},
-	}
-	t.browser = &fileBrowser{redraw: func() {}, state: fileView{dir: "/home/angel", files: files}, selection: "notas.txt"}
-	return t
+	}})
+	tab.Profile = config.Profile{Name: "nas", Host: "nas.example", User: "angel"}
+	tab.Browser.Selection = "notas.txt"
+	return tab
 }
 
 const colorSample = "\x1b[1m$ colores\x1b[0m\r\n" +
@@ -79,27 +73,27 @@ func TestScreensLookTheSame(t *testing.T) {
 		{"atajos", func(d *desktop) { d.showShortcuts() }},
 		{"macros", func(d *desktop) {
 			d.macrosSidebar = true
-			d.macros = []commandMacro{{Name: "Uso de disco", Command: "df -h"}, {Name: "Registros", Command: "journalctl -f"}}
+			d.macros = []config.Macro{{Name: "Uso de disco", Command: "df -h"}, {Name: "Registros", Command: "journalctl -f"}}
 		}},
 		{"editar-macro", func(d *desktop) { d.editMacro(-1) }},
 		{"tuneles", func(d *desktop) {
 			tab := idleTerminal()
-			tab.mode, tab.title = "Túnel", "Base de datos"
-			tab.tunnel = &tunnelSpec{Kind: forwardLocal, Port: "5433"}
-			d.addTerminal(tab)
+			tab.Mode, tab.Title = "Túnel", "Base de datos"
+			tab.Tunnel = &session.Tunnel{Kind: session.ForwardLocal, Port: "5433"}
+			d.addTerminal(tab.Terminal)
 			d.openTunnels()
 		}},
 		{"tunel-nuevo", func(d *desktop) { d.openTunnelForm("") }},
 		{"archivos", func(d *desktop) { d.addTerminal(remoteFiles()); d.filesSidebar = true }},
-		{"terminal", func(d *desktop) { d.addTerminal(terminalShowing(colorSample)) }},
+		{"terminal", func(d *desktop) { d.addTerminal(terminalShowing(colorSample).Terminal) }},
 		{"dos-columnas", func(d *desktop) {
-			d.addTerminal(terminalShowing("$ uno"))
-			d.addTerminal(terminalShowing("$ dos"))
+			d.addTerminal(terminalShowing("$ uno").Terminal)
+			d.addTerminal(terminalShowing("$ dos").Terminal)
 			d.layout = twoColumns
 		}},
 		{"cuatro-paneles", func(d *desktop) {
-			d.addTerminal(terminalShowing("$ uno"))
-			d.addTerminal(terminalShowing("$ dos"))
+			d.addTerminal(terminalShowing("$ uno").Terminal)
+			d.addTerminal(terminalShowing("$ dos").Terminal)
 			d.layout, d.multiExec = fourPanes, true
 		}},
 		{"config-ilegible", func(d *desktop) {
@@ -120,7 +114,7 @@ func TestScreensLookTheSame(t *testing.T) {
 				if light {
 					d.style.Theme = ui.Light()
 				}
-				d.profiles = []profile{
+				d.profiles = []config.Profile{
 					{Name: "web", Host: "web.example", User: "deploy", Port: "2222", Folder: "Producción"},
 					{Name: "nas", Host: "nas.example", Mode: "Archivos"},
 				}
