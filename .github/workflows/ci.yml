@@ -1,0 +1,69 @@
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CGO_ENABLED: 0
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Formato y análisis
+        run: |
+          test -z "$(gofmt -l . | tee /dev/stderr)"
+          go vet ./...
+      - name: Pruebas
+        env:
+          NEXOTERM_TEST_SFTP: 1
+        run: go test -cover ./...
+      - name: Detector de carreras
+        env:
+          CGO_ENABLED: 1
+          NEXOTERM_TEST_SFTP: 1
+        # Dibujar es muy lento con el detector; las imágenes ya se compararon.
+        run: go test -race -skip LookTheSame ./...
+      - name: Guardar las diferencias visuales
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: diferencias-visuales
+          path: "**/testdata/diferencias/"
+          if-no-files-found: ignore
+
+  arranque:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Instalar la pantalla virtual
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick mesa-vulkan-drivers libvulkan1 libx11-6 libxkbcommon0
+      - run: go build -buildvcs=false -o nexoterm .
+      - run: xvfb-run -a -s '-screen 0 1230x830x24' scripts/smoke.sh ./nexoterm arranque.png
+      - name: Guardar la captura
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: arranque
+          path: arranque.png
+          if-no-files-found: ignore

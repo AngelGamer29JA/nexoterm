@@ -53,6 +53,10 @@ func (d *desktop) control(g *gg.Context, r rect, text, icon string, variant ui.V
 }
 
 func (d *desktop) draw(g *gg.Context) {
+	d.hits = d.hits[:0]
+	d.contextTargets = d.contextTargets[:0]
+	d.textTargets = d.textTargets[:0]
+	d.panes = d.panes[:0]
 	ui.Fill(g, ui.Bounds(0, 0, d.width, d.height), 0, d.style.Background)
 	d.drawTitlebar(g)
 	d.drawToolbar(g)

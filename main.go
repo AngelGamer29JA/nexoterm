@@ -42,7 +42,7 @@ type connection struct {
 }
 
 type desktop struct {
-	app            *gogpu.App
+	app            window
 	customChrome   bool
 	titleMenu      int
 	canvas         *ggcanvas.Canvas
@@ -177,10 +177,6 @@ func main() {
 				return
 			}
 		}
-		d.hits = d.hits[:0]
-		d.contextTargets = d.contextTargets[:0]
-		d.textTargets = d.textTargets[:0]
-		d.panes = d.panes[:0]
 		if err := d.canvas.Draw(func(gc *gg.Context) { d.draw(gc) }); err != nil {
 			log.Print(err)
 			return
