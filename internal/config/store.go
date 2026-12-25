@@ -9,18 +9,19 @@ import (
 	"time"
 )
 
+// Settings are the terminal options that apply to every session.
 type Settings struct {
 	FontSize int  `json:"fontSize"`
 	X11      bool `json:"x11"`
 }
 
+// Macro is a one-line command saved under a name.
 type Macro struct {
 	Name    string `json:"name"`
 	Command string `json:"command"`
 }
 
-// loadConfig reads the saved settings, macros and profiles. Problems go in a
-// dialog, because opening the first tab clears the status bar.
+// FontSizeOrDefault replaces sizes outside the supported range.
 func FontSizeOrDefault(size int) int {
 	if size < 11 || size > 24 {
 		return 14

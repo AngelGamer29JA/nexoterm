@@ -11,6 +11,8 @@ import (
 	"nexoterm.local/nexoterm/ui"
 )
 
+// loadConfig reads the saved settings, macros and profiles. Problems go in a
+// dialog, because opening the first tab clears the status bar.
 func (d *desktop) loadConfig() {
 	var problems []string
 	settings, err := config.Load[config.Settings]("terminal.json")
