@@ -7,3 +7,7 @@
 # Cobertura y pruebas
 *.out
 *.test
+
+# Resultado de las pruebas visuales que fallan
+/testdata/diferencias/
+/ui/testdata/diferencias/

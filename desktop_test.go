@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"charm.land/cvt"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gogpu/gg"
 	"github.com/gogpu/gogpu"
@@ -11,15 +12,35 @@ import (
 	"nexoterm.local/nexoterm/ui"
 )
 
-// testDesktop returns a desktop whose app has no window: redraws and cursor
-// changes do nothing.
+// fakeWindow stands in for the native window and records what the desktop asks.
+type fakeWindow struct {
+	clipboard         string
+	maximized, closed bool
+	saveTo            string
+}
+
+func (w *fakeWindow) RequestRedraw()                                               {}
+func (w *fakeWindow) SetCursor(gc.CursorShape)                                     {}
+func (w *fakeWindow) ClipboardRead() (string, error)                               { return w.clipboard, nil }
+func (w *fakeWindow) ClipboardWrite(text string) error                             { w.clipboard = text; return nil }
+func (w *fakeWindow) ScaleFactor() float64                                         { return 1 }
+func (w *fakeWindow) IsMaximized() bool                                            { return w.maximized }
+func (w *fakeWindow) Minimize()                                                    {}
+func (w *fakeWindow) Maximize()                                                    { w.maximized = !w.maximized }
+func (w *fakeWindow) Close()                                                       { w.closed = true }
+func (w *fakeWindow) ShowOpenFileDialog(gogpu.FileDialogOptions) ([]string, error) { return nil, nil }
+func (w *fakeWindow) ShowSaveFileDialog(gogpu.FileDialogOptions) (string, error) {
+	return w.saveTo, nil
+}
+
+// testDesktop returns a desktop with a fake window and default settings.
 func testDesktop(t *testing.T) *desktop {
 	t.Helper()
 	faces, err := loadFonts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &desktop{app: &gogpu.App{}, fonts: faces, width: 1230, height: 830, home: true}
+	d := &desktop{app: &fakeWindow{}, fonts: faces, width: 1230, height: 830, home: true, settings: terminalSettings{FontSize: 14}}
 	d.inputMeasure = gg.NewContext(1, 1)
 	d.inputMeasure.SetFont(faces.body)
 	d.style = ui.Style{Theme: ui.Dark(), Body: faces.body, Strong: faces.bold, Small: faces.label}
@@ -29,8 +50,8 @@ func testDesktop(t *testing.T) *desktop {
 // idleTerminal has no process and nothing reads its input queue, so tests can
 // inspect what the desktop sent.
 func idleTerminal() *terminal {
-	return &terminal{mode: "Local", title: "Terminal local", input: make(chan terminalInput, 1),
-		done: make(chan struct{}), selStart: -1, selEnd: -1}
+	return &terminal{mode: "Local", title: "Terminal local", emulator: cvt.NewSafeEmulator(80, 24),
+		input: make(chan terminalInput, 1), done: make(chan struct{}), selStart: -1, selEnd: -1}
 }
 
 func press(d *desktop, key gc.Key, mods gc.Modifiers) {

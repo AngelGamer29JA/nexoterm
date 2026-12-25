@@ -107,6 +107,19 @@ CGO_ENABLED=0 go build -buildvcs=false .
 SIGNER=HUELLA GPG_HOME=/ruta/a/llavero ./packaging/release.sh
 ```
 
+## Probar
+
+```sh
+go test ./...
+NEXOTERM_TEST_SFTP=1 go test ./...   # incluye SSH y SFTP; requiere OpenSSH
+```
+
+Las pruebas visuales comparan cada pantalla con las imágenes de `testdata/golden`.
+Si una cambia, las imágenes esperada, obtenida y diferencia quedan en
+`testdata/diferencias`. Para aceptar un cambio intencionado, ejecuta
+`go test ./... -update` y revisa las imágenes antes de guardarlas.
+`scripts/smoke.sh` abre la aplicación real en una pantalla virtual.
+
 ## Biblioteca de interfaz
 
 Los componentes nativos se pueden reutilizar sin la terminal. Consulta la
