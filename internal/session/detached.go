@@ -10,6 +10,7 @@ func Detached(mode, title, text string, files *FileView) (*Terminal, <-chan Inpu
 	input := make(chan Input, 1)
 	t := &Terminal{Mode: mode, Title: title, emulator: cvt.NewSafeEmulator(80, 24),
 		input: input, done: make(chan struct{}), SelStart: -1, SelEnd: -1}
+	t.watchMouse()
 	_, _ = t.emulator.Write([]byte(text))
 	if files != nil {
 		t.Browser = &FileBrowser{redraw: func() {}, state: *files}

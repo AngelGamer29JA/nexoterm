@@ -12,11 +12,11 @@ import (
 const (
 	titleHeight       = 36
 	windowButtonWidth = 44
-	menuBarEnd        = 337
+	menuBarEnd        = 347
 )
 
 var chromeMenus = []string{"Archivo", "Ver", "Herramientas", "Ayuda"}
-var chromeMenuWidths = []float64{55, 36, 86, 48}
+var chromeMenuWidths = []float64{55, 36, 96, 48}
 
 func chromeMenuRect(i int) rect {
 	x := 111.0

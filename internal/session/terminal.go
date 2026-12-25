@@ -33,16 +33,18 @@ type Terminal struct {
 	closeOnce   sync.Once
 	Finished    atomic.Bool
 	input       chan Input
+	mouse       atomic.Uint32 // enabled mouse modes
 
 	// These view properties are owned by the UI thread.
 	Offset, SelStart, SelEnd int
 	Selecting                bool
 }
 
-// Input is text, a paste or a key for the program.
+// Input is text, a paste, a key or a mouse event for the program.
 type Input struct {
 	Text  string
 	Key   uv.Key
+	Mouse uv.MouseEvent
 	Paste bool
 }
 
@@ -103,6 +105,7 @@ func attachTerminal(mode string, p config.Profile, cmd *exec.Cmd, file *os.File,
 		emulator: cvt.NewSafeEmulator(cols, rows), done: make(chan struct{}),
 		input: make(chan Input, 64), SelStart: -1, SelEnd: -1,
 	}
+	t.watchMouse()
 	t.emulator.SetScrollbackSize(3000)
 	t.emulator.SetDefaultForegroundColor(color.NRGBA{R: 244, G: 244, B: 245, A: 255})
 	t.emulator.SetDefaultBackgroundColor(color.NRGBA{R: 12, G: 12, B: 14, A: 255})
@@ -185,6 +188,8 @@ func (t *Terminal) handleInput() {
 			return
 		case input := <-t.input:
 			switch {
+			case input.Mouse != nil:
+				t.emulator.SendMouse(input.Mouse)
 			case input.Paste:
 				t.emulator.Paste(input.Text)
 			case input.Text != "":

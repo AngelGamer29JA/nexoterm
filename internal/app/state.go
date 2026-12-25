@@ -1,6 +1,9 @@
 package app
 
 import (
+	uv "github.com/charmbracelet/ultraviolet"
+	gc "github.com/gogpu/gpucontext"
+
 	"nexoterm.local/nexoterm/internal/session"
 	"nexoterm.local/nexoterm/ui"
 )
@@ -100,6 +103,12 @@ type pointer struct {
 	textTargets    []textTarget
 	textDrag       *textTarget
 	textCursor     bool
+	mods           gc.Modifiers
+
+	// The program that receives the mouse while a button is held, and the last
+	// position it was told about.
+	mouseOwner *session.Terminal
+	mouseSent  uv.Mouse
 }
 
 // clearTargets also lets a dialog cover the areas drawn below it.
