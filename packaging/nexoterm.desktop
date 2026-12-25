@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=NexoTerm
+GenericName=Terminal and SSH Client
+GenericName[es]=Terminal y cliente SSH
+Comment=Tabbed local terminal, SSH and SFTP
+Comment[es]=Terminal local, SSH y SFTP en pestañas
+Exec=nexoterm
+Icon=nexoterm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;terminal;ssh;sftp;

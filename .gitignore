@@ -1,0 +1,9 @@
+# Compilados y paquetes (los genera packaging/release.sh)
+/dist/
+/nexoterm
+/ui-catalog
+/.release.*/
+
+# Cobertura y pruebas
+*.out
+*.test
