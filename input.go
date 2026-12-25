@@ -23,19 +23,20 @@ func (d *desktop) key(e gc.KeyEvent) {
 	control := e.Mods.HasControl()
 	shift := e.Mods.HasShift()
 	d.suppressText = (control && !e.Mods.HasAlt()) || e.Mods.HasSuper()
-	if d.form == nil && d.tool == nil && control && !shift && !e.Mods.HasAlt() {
-		switch e.Key {
-		case gc.KeyK:
+	if d.form == nil && d.tool == nil && control && !e.Mods.HasAlt() {
+		short := !shift && !d.terminalHasKeyboard()
+		switch {
+		case e.Key == gc.KeyK && short:
 			d.commandPalette()
 			return
-		case gc.KeyN:
+		case e.Key == gc.KeyN && short:
 			d.menu = nil
 			d.connect("SSH")
 			return
-		case gc.KeyB:
+		case e.Key == gc.KeyB && (short || shift):
 			d.toggleSidebar()
 			return
-		case gc.KeyComma:
+		case e.Key == gc.KeyComma: // terminals have no code for Ctrl+comma
 			d.openSettings()
 			return
 		}
@@ -174,7 +175,21 @@ func (d *desktop) key(e gc.KeyEvent) {
 	if e.Mods.HasAlt() {
 		mod |= uv.ModAlt
 	}
-	t.send(terminalInput{key: uv.Key{Code: code, Mod: mod}})
+	d.send(t, terminalInput{key: uv.Key{Code: code, Mod: mod}})
+}
+
+// send reports input that a running terminal had no room for.
+func (d *desktop) send(t *terminal, input terminalInput) {
+	if !t.send(input) && !t.finished.Load() {
+		d.status = "La terminal está saturada: se descartó lo último que escribiste o pegaste."
+	}
+}
+
+// terminalHasKeyboard reports whether plain Ctrl shortcuts belong to the
+// program in the active terminal rather than to NexoTerm.
+func (d *desktop) terminalHasKeyboard() bool {
+	t := d.current()
+	return t != nil && !t.finished.Load() && !t.showingFiles() && d.menu == nil && !d.searching
 }
 
 func (d *desktop) mouseDown(button gc.MouseButton, x, y float64) {

@@ -123,11 +123,7 @@ func main() {
 	d.inputMeasure.SetFont(faces.body)
 	d.style = ui.Style{Theme: ui.Dark(), Body: faces.body, Strong: faces.bold, Small: faces.label}
 	d.loadTheme()
-	d.loadUtilities()
-	d.profiles, err = loadProfiles()
-	if err != nil {
-		d.status = "No se pudieron cargar los perfiles: " + err.Error()
-	}
+	d.loadConfig()
 	events := app.EventSource()
 	events.OnKeyPress(d.key)
 	events.OnTextInput(func(text string) {
@@ -356,7 +352,7 @@ func (d *desktop) textInput(s string) {
 			return r
 		}, s)
 		if t := d.current(); t != nil && !t.showingFiles() && clean != "" {
-			t.send(terminalInput{text: clean})
+			d.send(t, terminalInput{text: clean})
 		}
 	}
 	d.app.RequestRedraw()

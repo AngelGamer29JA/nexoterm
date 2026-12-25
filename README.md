@@ -10,6 +10,8 @@ Charm VT interpreta la salida del pseudoterminal. El código propio tiene
 - **Perfiles:** guarda host, usuario y puerto en
   `~/.config/nexoterm/sessions.json` (o bajo `XDG_CONFIG_HOME`). Un perfil
   guarda también el modo elegido y se puede buscar o editar desde la barra lateral.
+  Si un archivo de configuración no se puede leer, NexoTerm avisa al iniciar y
+  lo conserva con el sufijo `.ilegible-FECHA` antes de guardar otro.
 - **Archivos remotos:** explora carpetas, sube y descarga archivos desde la
   vista SFTP. Desde una pestaña SSH, «Abrir archivos» crea otra conexión al
   mismo destino. Las transferencias gráficas no sobrescriben archivos.
@@ -45,8 +47,9 @@ búsqueda centrada, barra de acciones separada y panel de sesiones. No importa
 los datos simulados de la maqueta. En X11 la barra personalizada permite
 arrastrar, redimensionar, minimizar, maximizar/restaurar y cerrar la ventana.
 En Wayland se conservan las decoraciones del compositor y los menús internos.
-Atajos: Ctrl+K (paleta), Ctrl+N (nueva sesión), Ctrl+B (barra lateral)
-y Ctrl+, (ajustes).
+Más atajos: Ctrl+Mayús+B (barra lateral) y Ctrl+, (ajustes). Fuera de una
+terminal también funcionan Ctrl+K (paleta), Ctrl+N (nueva sesión) y Ctrl+B
+(barra lateral); en una terminal activa, esas teclas llegan al programa.
 
 ## Herramientas del espacio de trabajo
 
