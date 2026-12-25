@@ -90,8 +90,8 @@ func (d *desktop) openTunnels() {
 				state = "Finalizado"
 			}
 			detail := fmt.Sprintf("%s · puerto %s · %s", t.Tunnel.Kind, t.Tunnel.Port, state)
-			ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, detail, 256), r.X, y+31, d.style.MutedForeground)
-			d.toolButton(g, ui.Bounds(r.X+263, y+2, 101, 29), fmt.Sprintf("open%d", i), "Ver pestaña", "", ui.Outline, false, func() { d.tool = nil; d.selectTab(i) })
+			ui.Label(g, d.fonts.label, ui.Fit(g, d.fonts.label, detail, 245), r.X, y+31, d.style.MutedForeground)
+			d.toolButton(g, ui.Bounds(r.X+252, y+2, 112, 29), fmt.Sprintf("open%d", i), "Ver pestaña", "", ui.Outline, false, func() { d.tool = nil; d.selectTab(i) })
 			d.toolButton(g, ui.Bounds(r.X+372, y+2, 123, 29), fmt.Sprintf("close%d", i), "Cerrar túnel", "", ui.Destructive, false, func() { d.closeTab(i); d.openTunnels() })
 		}
 	}

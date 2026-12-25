@@ -106,8 +106,16 @@ func (d *desktop) drawHome(g *gg.Context) {
 	x := left + (d.width-left-width)/2
 	y := float64(headerBottom + tabHeight + 36)
 	ui.Label(g, d.fonts.heading, "Inicio rápido", x, y+27, d.style.Foreground)
-	ui.Label(g, d.fonts.body, "Conéctate por SSH, gestiona archivos SFTP o ejecuta comandos en paralelo.", x, y+51, d.style.MutedForeground)
-	d.control(g, ui.Bounds(x+width-151, y+13, 151, 35), "Nueva sesión", "plus", ui.Default, func() { d.connect("SSH") })
+	buttonY := y + 13
+	subtitle := "Conéctate por SSH, gestiona archivos SFTP o ejecuta comandos en paralelo."
+	g.SetFont(d.fonts.body)
+	if w, _ := g.MeasureString(subtitle); w > width-163 {
+		// Too narrow to share the line with the button.
+		buttonY = y
+		subtitle = "Conéctate por SSH o gestiona archivos SFTP."
+	}
+	ui.Label(g, d.fonts.body, ui.Fit(g, d.fonts.body, subtitle, width), x, y+51, d.style.MutedForeground)
+	d.control(g, ui.Bounds(x+width-151, buttonY, 151, 35), "Nueva sesión", "plus", ui.Default, func() { d.connect("SSH") })
 	bar := ui.Bounds(x, y+76, width, 63)
 	d.style.Panel(g, bar, 10)
 	d.protocolBadge(g, "SSH", x+13, bar.Y+20)

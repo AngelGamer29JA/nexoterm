@@ -68,19 +68,29 @@ func (s Style) DrawButton(g *gg.Context, r Rect, b Button) {
 	} else if bg.A != 0 {
 		Fill(g, r, s.Radius, bg)
 	}
-	textX := r.X + 12
+	textX, iconX := r.X+12, r.X+11
 	width := r.W - 24
 	if b.Icon != "" {
-		iconX := r.X + 11
+		textX, width = r.X+34, r.W-40
+	}
+	text := Fit(g, s.Strong, b.Text, width)
+	if b.Variant != Ghost {
+		// Ghost buttons read as list rows and stay aligned to the left.
+		w, _ := g.MeasureString(text)
+		shift := max(0, (r.X+(r.W-w)/2)-textX)
+		if b.Icon != "" {
+			shift = max(0, r.X+(r.W-w-23)/2-iconX)
+		}
+		textX, iconX = textX+shift, iconX+shift
+	}
+	if b.Icon != "" {
 		if b.Text == "" {
 			iconX = r.X + (r.W-16)/2
 		}
 		Icon(g, b.Icon, iconX, r.Y+(r.H-16)/2, fg)
-		textX = r.X + 34
-		width = r.W - 40
 	}
 	if b.Text != "" {
-		Label(g, s.Strong, Fit(g, s.Strong, b.Text, width), textX, r.Y+r.H/2+5, fg)
+		Label(g, s.Strong, text, textX, r.Y+r.H/2+5, fg)
 	}
 }
 

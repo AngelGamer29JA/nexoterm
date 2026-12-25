@@ -34,6 +34,7 @@ type desktop struct {
 	customChrome  bool
 	canvas        *ggcanvas.Canvas
 	fonts         fonts
+	fallback      *fallbackFonts
 	style         ui.Style
 	light         bool
 	settings      config.Settings
@@ -58,7 +59,8 @@ func Run(version string, icon []byte) error {
 	if err != nil {
 		return err
 	}
-	d := &desktop{app: app, version: version, fonts: faces, width: 1230, height: 830, home: true, customChrome: customChrome}
+	d := &desktop{app: app, version: version, fonts: faces, width: 1230, height: 830, home: true, customChrome: customChrome,
+		fallback: &fallbackFonts{find: systemFont, found: app.RequestRedraw}}
 	if customChrome {
 		app.SetHitTestCallback(func(x, y float64) gpucontext.HitTestResult {
 			hit := d.titleHitTest(x, y)
@@ -90,6 +92,13 @@ func Run(version string, icon []byte) error {
 			d.textDrag = nil
 		}
 	})
+	// These run before the simpler mouse callbacks for the same event.
+	if pointer, ok := events.(gpucontext.PointerEventSource); ok {
+		pointer.OnPointer(func(e gpucontext.PointerEvent) { d.mods = e.Modifiers })
+	}
+	if scroll, ok := events.(gpucontext.ScrollEventSource); ok {
+		scroll.OnScrollEvent(func(e gpucontext.ScrollEvent) { d.mods = e.Modifiers })
+	}
 	events.OnMousePress(d.mouseDown)
 	events.OnMouseRelease(d.mouseUp)
 	events.OnMouseMove(d.mouseMove)

@@ -130,17 +130,7 @@ func (d *desktop) key(e gc.KeyEvent) {
 	if !ok {
 		return
 	}
-	var mod uv.KeyMod
-	if control {
-		mod |= uv.ModCtrl
-	}
-	if shift {
-		mod |= uv.ModShift
-	}
-	if e.Mods.HasAlt() {
-		mod |= uv.ModAlt
-	}
-	d.send(t, session.Input{Key: uv.Key{Code: code, Mod: mod}})
+	d.send(t, session.Input{Key: uv.Key{Code: code, Mod: keyMods(e.Mods)}})
 }
 
 // send reports input that a running terminal had no room for.
@@ -159,6 +149,7 @@ func (d *desktop) terminalHasKeyboard() bool {
 
 func (d *desktop) mouseDown(button gc.MouseButton, x, y float64) {
 	if button != gc.MouseButtonLeft {
+		d.programMouseDown(button, x, y)
 		return
 	}
 	d.pendingContext = nil
@@ -198,6 +189,9 @@ func (d *desktop) mouseDown(button gc.MouseButton, x, y float64) {
 		d.menu = nil
 		return
 	}
+	if d.programMouseDown(button, x, y) {
+		return
+	}
 	if t := d.current(); t != nil && d.form == nil && d.tool == nil && !t.ShowingFiles() && d.grid.Contains(x, y) {
 		t.SelStart = d.cellIndex(x, y)
 		t.SelEnd = t.SelStart
@@ -235,11 +229,16 @@ func (d *desktop) mouseMove(x, y float64) {
 	}
 	if t := d.current(); t != nil && t.Selecting {
 		t.SelEnd = d.cellIndex(x, y)
+	} else {
+		d.programMouseMove(x, y)
 	}
 	d.app.RequestRedraw()
 }
 
 func (d *desktop) mouseUp(button gc.MouseButton, x, y float64) {
+	if d.programMouseUp(button, x, y) {
+		return
+	}
 	// X11 holds an implicit pointer grab until the opening button is released.
 	if button == gc.MouseButtonRight {
 		if d.form != nil || d.tool != nil {
@@ -281,9 +280,14 @@ func (d *desktop) mouseUp(button gc.MouseButton, x, y float64) {
 	}
 }
 
+func (d *desktop) cellAt(grid rect, view session.View, x, y float64) (col, row int) {
+	col = max(0, min(int((x-grid.X)/d.fonts.cellWidth), view.Cols-1))
+	row = max(0, min(int((y-grid.Y)/d.lineHeight()), view.Rows-1))
+	return col, row
+}
+
 func (d *desktop) cellIndex(x, y float64) int {
-	col := max(0, min(int((x-d.grid.X)/d.fonts.cellWidth), d.last.Cols-1))
-	row := max(0, min(int((y-d.grid.Y)/d.lineHeight()), d.last.Rows-1))
+	col, row := d.cellAt(d.grid, d.last, x, y)
 	return row*d.last.Cols + col
 }
 
@@ -318,8 +322,8 @@ func (d *desktop) scroll(_, y float64) {
 	if d.form != nil || d.tool != nil || y == 0 {
 		return
 	}
-	lines := 3
-	if y < 0 {
+	lines := 3 // upwards; y counts downwards
+	if y > 0 {
 		lines = -lines
 	}
 	if d.menu != nil {
@@ -336,6 +340,8 @@ func (d *desktop) scroll(_, y float64) {
 			t := d.tabs[pane.index]
 			if t.ShowingFiles() {
 				t.Browser.Offset = max(0, t.Browser.Offset-lines)
+			} else if t.WantsMouse() && !d.mods.HasShift() {
+				d.programScroll(t, pane, lines > 0)
 			} else {
 				t.Offset = max(0, min(pane.view.Offset+lines, pane.view.Scrollback))
 				t.SelStart, t.SelEnd = -1, -1

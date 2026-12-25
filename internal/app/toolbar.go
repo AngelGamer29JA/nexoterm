@@ -56,7 +56,7 @@ func (d *desktop) drawToolbar(g *gg.Context) {
 	x11 := right.next(100)
 	x11.Y, x11.H = y+3, 26
 	start, end := left.x, x11.X+2
-	groupWidth := min(210.0, max(89, end-start-14))
+	groupWidth := min(246.0, max(89, end-start-14))
 	x := (start + end - groupWidth) / 2
 	pill := ui.Bounds(x, y+1, groupWidth, 30)
 	s.Panel(g, pill, 6)
@@ -73,7 +73,7 @@ func (d *desktop) drawToolbar(g *gg.Context) {
 		} else if r.Contains(d.hoverX, d.hoverY) {
 			ui.Fill(g, r, 4, s.Hover)
 		}
-		if groupWidth < 185 {
+		if groupWidth < 230 {
 			label = short[i]
 		}
 		g.SetFont(d.fonts.label)

@@ -1,6 +1,10 @@
 package app
 
 import (
+	"image/color"
+	"math"
+	"unicode/utf8"
+
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/gogpu/gg"
 
@@ -31,12 +35,12 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 			return
 		}
 	}
-	bg, ink := terminalBG, terminalText
+	theme := &darkTerminal
 	if d.light {
-		bg, ink = ui.RGB(0xffffff), ui.RGB(0x18181b)
+		theme = &lightTerminal
 	}
 	s := d.chromeStyle()
-	ui.Fill(g, border, 0, bg)
+	ui.Fill(g, border, 0, theme.background)
 	ui.Fill(g, ui.Bounds(border.X, border.Y, border.W, 28), 0, s.Card)
 	s.Separator(g, border.X, border.Y+27.5, border.X+border.W, border.Y+27.5)
 	if index == d.active && d.layout != singlePane {
@@ -79,15 +83,9 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 
 	start, end := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 	for i, cell := range view.Cells {
-		bg := cell.Style.Bg
-		if cell.Style.Attrs&uv.AttrReverse != 0 {
-			bg = cell.Style.Fg
-			if bg == nil {
-				bg = ink
-			}
-		}
+		_, bg := theme.cellColors(cell.Style)
 		if i >= start && i <= end {
-			bg = terminalSelection
+			bg = theme.selection
 		}
 		if bg != nil {
 			x := grid.X + float64(i%view.Cols)*d.fonts.cellWidth
@@ -101,28 +99,54 @@ func (d *desktop) drawTerminal(g *gg.Context, border rect, index int) {
 		}
 		x := grid.X + float64(i%view.Cols)*d.fonts.cellWidth
 		y := grid.Y + float64(i/view.Cols)*lineHeight
-		fg := cell.Style.Fg
-		if cell.Style.Attrs&uv.AttrReverse != 0 {
-			fg = cell.Style.Bg
-			if fg == nil {
-				fg = bg
-			}
+		fg, _ := theme.cellColors(cell.Style)
+		baseline := y + lineHeight - 5
+		cellWidth := float64(cell.Width) * d.fonts.cellWidth
+		d.drawCell(g, &cell, x, baseline, fg)
+		if cell.Style.Attrs&uv.AttrStrikethrough != 0 {
+			middle := baseline - math.Round(d.fonts.mono.Size()*.3)
+			ui.Line(g, x, middle, x+cellWidth, middle, fg)
 		}
-		if fg == nil {
-			fg = ink
-		}
-		face := d.fonts.mono
-		if cell.Style.Attrs&uv.AttrBold != 0 {
-			face = d.fonts.monoBold
-		}
-		ui.Label(g, face, cell.Content, x, y+lineHeight-5, fg)
 		if cell.Style.Underline != uv.UnderlineNone {
-			ui.Line(g, x, y+lineHeight-3, x+float64(cell.Width)*d.fonts.cellWidth, y+lineHeight-3, fg)
+			ui.Line(g, x, y+lineHeight-3, x+cellWidth, y+lineHeight-3, fg)
 		}
 	}
 	if index == d.active && view.ShowCursor && d.form == nil && d.tool == nil {
 		x := grid.X + float64(view.Cursor.X)*d.fonts.cellWidth
 		y := grid.Y + float64(view.Cursor.Y)*lineHeight
-		ui.Fill(g, ui.Bounds(x, y+lineHeight-3, d.fonts.cellWidth, 2), 0, terminalAccent)
+		ui.Fill(g, ui.Bounds(x, y+lineHeight-3, d.fonts.cellWidth, 2), 0, theme.cursor)
 	}
+}
+
+// drawCell draws the text of a cell with the first font that has it, or an
+// empty box if none does.
+func (d *desktop) drawCell(g *gg.Context, cell *uv.Cell, x, baseline float64, fg color.Color) {
+	face := d.fonts.mono
+	if cell.Style.Attrs&uv.AttrBold != 0 {
+		face = d.fonts.monoBold
+	}
+	r, _ := utf8.DecodeRuneInString(cell.Content)
+	if r >= utf8.RuneSelf && !face.HasGlyph(r) {
+		var searching bool
+		face, searching = d.fallback.face(r, d.fonts.mono.Size())
+		if searching {
+			return
+		}
+		if face == nil {
+			size := d.fonts.mono.Size()
+			box := ui.Bounds(x+1.5, baseline-size*.7, float64(cell.Width)*d.fonts.cellWidth-3, size*.7)
+			g.SetColor(fg)
+			g.SetLineWidth(1)
+			g.DrawRectangle(box.X, box.Y, box.W, box.H)
+			_ = g.Stroke()
+			return
+		}
+	}
+	if cell.Style.Attrs&uv.AttrItalic != 0 {
+		// Geist Mono has no italic, so the upright letters are slanted.
+		g.Push()
+		defer g.Pop()
+		g.ShearAbout(-.2, 0, x, baseline)
+	}
+	ui.Label(g, face, cell.Content, x, baseline, fg)
 }

@@ -30,6 +30,9 @@ Ctrl+Tab (cambiar pestaña), Ctrl+Mayús+F (buscar perfiles),
 Ctrl+Mayús+P (paleta), Ctrl+Mayús+C (copiar selección) y Ctrl+Mayús+V (pegar).
 Usa la rueda o Mayús+RePág/AvPág para el historial.
 
+Programas como `htop` o `vim` reciben el ratón si lo piden. Mantén pulsada
+Mayús para seleccionar texto o abrir el menú contextual mientras tanto.
+
 La interfaz usa Geist y la terminal usa Geist Mono. Las fuentes se incluyen
 en el binario bajo la [licencia OFL 1.1](ui/fonts/OFL-Geist.txt).
 
